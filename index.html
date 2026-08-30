@@ -1298,7 +1298,7 @@ const NUTRI = [
 
 /* ================= ÉTAT & STOCKAGE ================= */
 let state = null; let mem=false;
-function fresh(){ return {objective:'physique', prog:JSON.parse(JSON.stringify(PROGS.physique)), history:[], exlog:{}, hirt:[], diff:'normal', voice:true, weights:{}}; }
+function fresh(){ return {objective:'physique', prog:JSON.parse(JSON.stringify(PROGS.physique)), history:[], exlog:{}, hirt:[], diff:'normal', voice:true, weights:{}, plan:null}; }
 async function load(){
   try{
     const raw = localStorage.getItem('calis:v2');
@@ -1312,6 +1312,7 @@ async function load(){
   if(!state.restPref) state.restPref='normal';
   if(!state.profile) state.profile={age:40,hrMax:180,hrRest:60};
   if(!state.weights) state.weights={};
+  if(state.plan===undefined) state.plan=null;
   if(resumeTrk()){ render(); toast('Activité en cours reprise 🏃'); return; }
   render();
 }
@@ -2173,6 +2174,184 @@ function onBackupFile(inp){
   rd.readAsText(f);
 }
 
+
+/* ================================================================
+   MOTEUR DE PLAN — coaching bout en bout
+   ================================================================ */
+const RUNLEVEL={
+ debutant:{n:'Débutant', km:4, sessions:2},
+ regulier:{n:'Régulier', km:6, sessions:2},
+ confirme:{n:'Confirmé', km:9, sessions:3}
+};
+function isoDow(d){ const j=d.getDay(); return j===0?7:j; }
+function isDeloadWeek(){
+  if(!state.plan||!state.plan.createdAt) return false;
+  const start=new Date(state.plan.createdAt); start.setHours(0,0,0,0);
+  const now=new Date(); now.setHours(0,0,0,0);
+  const wk=Math.floor((now-start)/86400000/7)+1;
+  return wk%6===0;
+}
+function buildPlan(opts){
+  const days=opts.days.slice().sort((a,b)=>a-b);
+  const nDays=days.length;
+  let rn=0;
+  if(opts.runIncluded && nDays>=2) rn=Math.min(RUNLEVEL[opts.runLevel].sessions, nDays-1);
+  const runSet=new Set();
+  for(let i=0;i<nDays;i++){
+    if(rn>0 && Math.floor((i+1)*rn/nDays) > Math.floor(i*rn/nDays)) runSet.add(days[i]);
+  }
+  const hist=runs('run');
+  const baseKm = hist.length ? Math.round((hist.slice(0,5).reduce((s,x)=>s+x.dist/1000,0)/Math.min(5,hist.length))*2)/2 : RUNLEVEL[opts.runLevel].km;
+  const runDaysArr=[...runSet].sort((a,b)=>a-b);
+  const qualityDow = (opts.runLevel!=='debutant' && rn>=2) ? runDaysArr[runDaysArr.length-1] : null;
+  const qualityType = opts.runLevel==='confirme'?'interval':(opts.runLevel==='regulier'?'tempo':'easy');
+  const strengthDays=days.filter(d=>!runSet.has(d));
+  const progKey=opts.objectiveKey;
+  const isHirt=progKey==='hirt';
+  const hirtCycle=[0,1,2,3,4];
+  const sessList = isHirt?null:((PROGS[progKey]||PROGS.physique).sessions);
+  const template={};
+  strengthDays.forEach((d,i)=>{
+    if(isHirt) template[d]={kind:'hirt', hirtIdx:hirtCycle[i%hirtCycle.length]};
+    else { const s=sessList[i%sessList.length]; template[d]={kind:'strength', progKey:progKey, sessId:s.id}; }
+  });
+  const zoneLabelMap={Z2:'Endurance facile',Z3:'Tempo soutenu',Z4:'Fractionné / seuil'};
+  runDaysArr.forEach(d=>{
+    const isQ=d===qualityDow, type=isQ?qualityType:'easy';
+    const km = isQ ? Math.max(2,Math.round(baseKm*0.7*2)/2) : baseKm;
+    const zoneKey = type==='interval'?'Z4':(type==='tempo'?'Z3':'Z2');
+    template[d]={kind:'run', runType:type, km:km, zoneKey:zoneKey, zoneLabel:zoneLabelMap[zoneKey]};
+  });
+  return {active:true, createdAt:new Date().toISOString(), objectiveKey:progKey, days:days,
+    sessionMins:opts.sessionMins, runIncluded:opts.runIncluded, runLevel:opts.runLevel,
+    time:opts.time||'18:00', template:template};
+}
+function resolvePlanSession(t){
+  if(!t) return null;
+  if(t.kind==='hirt') return HPRESETS[t.hirtIdx];
+  if(t.kind==='strength'){ const P=PROGS[t.progKey]||PROGS.physique; return P.sessions.find(s=>s.id===t.sessId)||P.sessions[0]; }
+  return null;
+}
+function planToday(){
+  if(!state.plan||!state.plan.active) return null;
+  const t=state.plan.template[isoDow(new Date())], deload=isDeloadWeek();
+  if(!t) return {kind:'rest', deload:deload};
+  return Object.assign({deload:deload}, t);
+}
+function planDoneToday(pt){
+  const today=dkey(new Date());
+  if(pt.kind==='run') return state.history.some(x=>x.type==='run'&&dkey(new Date(x.date))===today);
+  if(pt.kind==='hirt') return state.history.some(x=>x.type==='hirt'&&dkey(new Date(x.date))===today&&x.name===HPRESETS[pt.hirtIdx].name);
+  if(pt.kind==='strength'){ const s=resolvePlanSession(pt); return state.history.some(x=>x.sess===s.id&&dkey(new Date(x.date))===today); }
+  return false;
+}
+function startPlanToday(pt){
+  if(pt.kind==='strength') startSession(resolvePlanSession(pt));
+  else if(pt.kind==='hirt') startHirt(HPRESETS[pt.hirtIdx]);
+  else if(pt.kind==='run') goTab('train','run');
+}
+const DOWLBL={1:'Lun',2:'Mar',3:'Mer',4:'Jeu',5:'Ven',6:'Sam',7:'Dim'};
+
+/* ---- wizard ---- */
+let planWiz=null;
+function openPlanWizard(){
+  const p=state.plan;
+  planWiz = p ? {objectiveKey:p.objectiveKey, days:p.days.slice(), sessionMins:p.sessionMins, runIncluded:p.runIncluded, runLevel:p.runLevel||'regulier', time:p.time||'18:00'}
+              : {objectiveKey:state.objective, days:[1,3,5], sessionMins:45, runIncluded:false, runLevel:'regulier', time:'18:00'};
+  renderPlanWizard();
+}
+function pwToggleDay(d){ const i=planWiz.days.indexOf(d); if(i>=0) planWiz.days.splice(i,1); else planWiz.days.push(d); planWiz.days.sort((a,b)=>a-b); renderPlanWizard(); }
+function pwSetObj(k){ planWiz.objectiveKey=k; renderPlanWizard(); }
+function pwSetMins(m){ planWiz.sessionMins=m; renderPlanWizard(); }
+function pwToggleRun(){ planWiz.runIncluded=!planWiz.runIncluded; renderPlanWizard(); }
+function pwSetRunLevel(k){ planWiz.runLevel=k; renderPlanWizard(); }
+function pwSetTime(v){ planWiz.time=v; }
+function renderPlanWizard(){
+  let h='<div class="handle"></div><h2>🧭 Construire mon plan</h2><p class="muted" style="margin-bottom:14px">Décris tes objectifs, FORGE construit ta semaine — séances et sorties course comprises.</p>';
+  h+='<div class="hfield"><label>Objectif principal</label>';
+  Object.keys(OBJ).forEach(k=>{
+    h+='<button class="objopt '+(planWiz.objectiveKey===k?'on':'')+'" onclick="pwSetObj(\''+k+'\')"><div class="t">'+OBJ[k].t+(planWiz.objectiveKey===k?' ●':'')+'</div><div class="d">'+OBJ[k].d+'</div></button>';
+  });
+  h+='</div>';
+  h+='<div class="hfield"><label>Jours d\'entraînement ('+planWiz.days.length+' choisis)</label><div class="row" style="flex-wrap:wrap;gap:6px">';
+  [1,2,3,4,5,6,7].forEach(d=>{ h+='<button class="btn '+(planWiz.days.includes(d)?'sun':'dim')+' sm" onclick="pwToggleDay('+d+')">'+DOWLBL[d]+'</button>'; });
+  h+='</div></div>';
+  h+='<div class="hfield"><label>Durée par séance</label><div class="row">'+[30,45,60].map(m=>'<button class="btn '+(planWiz.sessionMins===m?'sun':'dim')+' sm grow" onclick="pwSetMins('+m+')">'+m+' min</button>').join('')+'</div></div>';
+  h+='<button class="hitbtn '+(planWiz.runIncluded?'on':'')+'" onclick="pwToggleRun()">🏃 '+(planWiz.runIncluded?'Course à pied incluse':'Inclure des sorties course à pied ?')+'</button>';
+  if(planWiz.runIncluded){
+    h+='<div class="hfield" style="margin-top:10px"><label>Ton niveau en course</label><div class="row">';
+    Object.keys(RUNLEVEL).forEach(k=>{ h+='<button class="btn '+(planWiz.runLevel===k?'sun':'dim')+' sm grow" onclick="pwSetRunLevel(\''+k+'\')">'+RUNLEVEL[k].n+'</button>'; });
+    h+='</div></div>';
+  }
+  h+='<div class="hfield"><label>Heure habituelle (pour les rappels calendrier)</label><input type="time" id="pw_time" value="'+planWiz.time+'" onchange="pwSetTime(this.value)"></div>';
+  h+='<div class="row" style="margin-top:6px"><button class="btn sun grow" onclick="generatePlan()">Générer mon plan</button><button class="btn dim" onclick="closeModal()">Annuler</button></div>';
+  document.getElementById('sheet').innerHTML=h;
+  document.getElementById('modal').classList.add('on');
+}
+function generatePlan(){
+  if(!planWiz.days.length){ toast('Choisis au moins un jour'); return; }
+  state.plan=buildPlan(planWiz); save(); closeModal();
+  tab='today'; buildTabs(); render();
+  toast('Ton plan est prêt 🧭');
+}
+function deactivatePlan(){ if(!confirm('Suivre librement sans plan structuré ?')) return; state.plan.active=false; save(); closeModal(); render(); }
+function openPlanInfo(){
+  const p=state.plan;
+  let h='<div class="handle"></div><h2>🧭 Ton plan</h2>'
+   +'<p class="muted" style="margin-bottom:12px">'+OBJ[p.objectiveKey].t+' · '+p.days.length+' jour'+(p.days.length>1?'s':'')+'/semaine · '+p.sessionMins+' min'+(p.runIncluded?' · course incluse ('+RUNLEVEL[p.runLevel].n+')':'')+'</p>';
+  p.days.forEach(d=>{
+    const t=p.template[d];
+    let lbl = t.kind==='run' ? '🏃 '+t.km+' km · '+t.zoneLabel : (t.kind==='hirt'?'⚡ '+HPRESETS[t.hirtIdx].name:'🏋️ '+resolvePlanSession(t).title);
+    h+='<div class="hline"><div><b>'+DOWLBL[d]+'</b></div><span class="muted" style="font-size:12.5px">'+lbl+'</span></div>';
+  });
+  h+='<div class="row" style="margin-top:14px"><button class="btn ghost sm grow" onclick="downloadPlanICS()">📅 Rappels calendrier</button>'
+   +'<button class="btn ghost sm grow" onclick="closeModal();setTimeout(openPlanWizard,200)">✏️ Modifier</button></div>'
+   +'<button class="btn dim wide" style="margin-top:8px" onclick="deactivatePlan()">⏸ Suivre librement (désactiver)</button>';
+  document.getElementById('sheet').innerHTML=h;
+  document.getElementById('modal').classList.add('on');
+}
+
+/* ---- export calendrier (.ics) — rappels réels, sans serveur ---- */
+function icsEscape(s){ return String(s).replace(/[\\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n'); }
+function icsDate(d){ return d.toISOString().replace(/[-:]/g,'').split('.')[0]+'Z'; }
+function nextDateForDow(dow,hh,mm){
+  const now=new Date(), cur=isoDow(now);
+  let add=(dow-cur+7)%7;
+  const d=new Date(now); d.setDate(now.getDate()+add); d.setHours(hh,mm,0,0);
+  if(add===0 && d<=now) d.setDate(d.getDate()+7);
+  return d;
+}
+function planICS(){
+  const p=state.plan; if(!p) return '';
+  const [hh,mm]=(p.time||'18:00').split(':').map(Number);
+  const ICALDOW={1:'MO',2:'TU',3:'WE',4:'TH',5:'FR',6:'SA',7:'SU'};
+  let L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//FORGE//Plan//FR','CALSCALE:GREGORIAN'];
+  p.days.forEach(dow=>{
+    const t=p.template[dow]; if(!t) return;
+    let title,desc;
+    if(t.kind==='run'){ title='🏃 FORGE — Course '+t.km+' km ('+t.zoneLabel+')'; desc='Sortie prevue par ton plan FORGE.'; }
+    else if(t.kind==='hirt'){ title='⚡ FORGE — '+HPRESETS[t.hirtIdx].name; desc='Séance HIRT prevue par ton plan FORGE.'; }
+    else { const s=resolvePlanSession(t); title='🏋️ FORGE — '+s.title; desc='Séance prevue par ton plan FORGE ('+OBJ[t.progKey].t+').'; }
+    const start=nextDateForDow(dow,hh,mm), end=new Date(start.getTime()+(p.sessionMins||45)*60000);
+    L.push('BEGIN:VEVENT','UID:forge-'+dow+'-'+t.kind+'@forge.app','DTSTAMP:'+icsDate(new Date()),
+      'DTSTART:'+icsDate(start),'DTEND:'+icsDate(end),'RRULE:FREQ=WEEKLY;BYDAY='+ICALDOW[dow],
+      'SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape(desc),
+      'BEGIN:VALARM','TRIGGER:-PT0M','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title),'END:VALARM','END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  return L.join('\r\n');
+}
+function downloadPlanICS(){
+  const ics=planICS(); if(!ics){ toast('Construis d\'abord ton plan'); return; }
+  try{
+    const blob=new Blob([ics],{type:'text/calendar'}), url=URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download='forge-plan.ics';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    toast('Ouvre le fichier téléchargé pour ajouter les rappels à ton Calendrier 📅');
+  }catch(e){ toast('Export impossible sur ce navigateur'); }
+}
+
 /* ================= NAVIGATION ================= */
 const ICO={
  today:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 L4 14h7l-1 8 9-12h-7z"/></svg>',
@@ -2234,16 +2413,49 @@ function renderToday(){
    +'<div><div class="v" style="color:var(--run)">'+wk.filter(x=>x.type==='run').length+'</div><div class="l">Courses</div></div>'
    +'<div><div class="v" style="color:var(--muscu)">'+mins+'</div><div class="l">Minutes</div></div>'
    +'<div><div class="v">'+g.streak+'</div><div class="l">Sem. suivies</div></div></div>';
-  /* séance recommandée — carte cinématique */
-  h+='<div class="big" onclick="goTab(\'train\')"><div class="ill">'+figHero(sess.items[0].ex)+'</div>'
-   +'<span class="badge-sun cnr">'+sess.items.length+' exercices</span>'
-   +'<div class="ov"><div class="eyebrow" style="margin-bottom:4px;color:var(--volt)">Recommandé aujourd\'hui</div>'
-   +'<h3>'+sess.title+'</h3><p>Repos '+restSecs()+' s · '+state.prog.name+'</p></div></div>';
-  h+='<div class="row" style="margin-bottom:12px"><button class="btn sun xl grow" onclick="startSession(state.prog.sessions.find(s=>s.id===\''+nx+'\')||state.prog.sessions[0])">▶ Démarrer</button>'
-   +'<button class="btn dim" onclick="startWarm()" aria-label="échauffement">🔥</button></div>';
-  h+='<div class="grid2" style="margin-bottom:12px">'
-   +'<button class="btn dim" onclick="openGen()" style="padding:14px 10px">🎲 Séance du jour</button>'
-   +'<button class="btn dim" onclick="goTab(\'train\',\'run\')" style="padding:14px 10px">🏃 Courir · GPS</button></div>';
+
+  const pt=planToday();
+  if(pt){
+    const done=planDoneToday(pt);
+    if(pt.deload) h+='<div class="sugg" style="border-color:rgba(77,140,255,.45)"><h3 style="color:var(--muscu)">🪶 Semaine de décharge</h3><p>Toutes les 6 semaines, on lève le pied : volume et distances réduits pour mieux repartir. Pense à repasser en 🌱 Découverte si besoin.</p></div>';
+    if(pt.kind==='rest'){
+      h+='<div class="card" style="text-align:center;padding:26px 16px"><div style="font-size:32px;margin-bottom:8px">🌿</div><h3>Jour de repos</h3><p class="muted" style="margin-top:4px">Aucune séance prévue aujourd\'hui dans ton plan. Récupération active bienvenue : marche, étirements, mobilité.</p>'
+       +'<button class="btn ghost sm" style="margin-top:12px" onclick="startWarm()">🔥 Mobilité guidée · 4 min</button></div>';
+    } else if(pt.kind==='run'){
+      const zc=hrLimits().find(z=>z.n.indexOf(pt.zoneKey)===0);
+      h+='<div class="big"><div class="ill" style="background:linear-gradient(150deg,#08312E,#0B1E22 60%,#0A1114);display:flex;align-items:center;justify-content:center;font-size:52px">🏃</div>'
+       +(done?'<span class="badge-sun cnr">✓ Fait</span>':'<span class="badge-sun cnr">Prévu aujourd\'hui</span>')
+       +'<div class="ov"><div class="eyebrow" style="margin-bottom:4px;color:var(--run)">'+pt.zoneLabel+'</div>'
+       +'<h3>'+pt.km+' km'+(zc?' · FC '+zc.min+'-'+zc.max:'')+'</h3><p>'+(done?'Séance déjà loguée aujourd\'hui — bravo !':'Objectif de ton plan pour aujourd\'hui')+'</p></div></div>';
+      if(!done) h+='<div class="row" style="margin-bottom:12px"><button class="btn sun xl grow" onclick="startPlanToday(planToday())">▶ Démarrer (GPS)</button>'
+       +'<button class="btn dim" onclick="openManual()" aria-label="saisir">✍️</button></div>';
+    } else {
+      const rs=resolvePlanSession(pt);
+      const heroEx = pt.kind==='hirt' ? exKey(rs.exs[0]) : rs.items[0].ex;
+      h+='<div class="big" onclick="goTab(\'train\''+(pt.kind==='hirt'?",'hirt'":'')+')"><div class="ill">'+figHero(heroEx)+'</div>'
+       +(done?'<span class="badge-sun cnr">✓ Fait</span>':'<span class="badge-sun cnr">'+(pt.kind==='hirt'?rs.exs.length:rs.items.length)+' exercices</span>')
+       +'<div class="ov"><div class="eyebrow" style="margin-bottom:4px;color:var(--volt)">Prévu aujourd\'hui · '+OBJ[pt.progKey||state.objective].t+'</div>'
+       +'<h3>'+(rs.title||rs.name)+'</h3><p>'+(done?'Séance déjà réalisée aujourd\'hui — bravo !':'Ton plan te propose ça pour aujourd\'hui')+'</p></div></div>';
+      if(!done) h+='<div class="row" style="margin-bottom:12px"><button class="btn sun xl grow" onclick="startPlanToday(planToday())">▶ Démarrer</button>'
+       +'<button class="btn dim" onclick="startWarm()" aria-label="échauffement">🔥</button></div>';
+    }
+    h+='<div class="grid2" style="margin-bottom:12px">'
+     +'<button class="btn dim" onclick="openPlanInfo()" style="padding:14px 10px">🧭 Mon plan</button>'
+     +'<button class="btn dim" onclick="openGen()" style="padding:14px 10px">🎲 Séance libre</button></div>';
+  } else {
+    /* séance recommandée — carte cinématique (sans plan actif) */
+    h+='<div class="big" onclick="goTab(\'train\')"><div class="ill">'+figHero(sess.items[0].ex)+'</div>'
+     +'<span class="badge-sun cnr">'+sess.items.length+' exercices</span>'
+     +'<div class="ov"><div class="eyebrow" style="margin-bottom:4px;color:var(--volt)">Recommandé aujourd\'hui</div>'
+     +'<h3>'+sess.title+'</h3><p>Repos '+restSecs()+' s · '+state.prog.name+'</p></div></div>';
+    h+='<div class="row" style="margin-bottom:12px"><button class="btn sun xl grow" onclick="startSession(state.prog.sessions.find(s=>s.id===\''+nx+'\')||state.prog.sessions[0])">▶ Démarrer</button>'
+     +'<button class="btn dim" onclick="startWarm()" aria-label="échauffement">🔥</button></div>';
+    h+='<div class="grid2" style="margin-bottom:12px">'
+     +'<button class="btn dim" onclick="openGen()" style="padding:14px 10px">🎲 Séance du jour</button>'
+     +'<button class="btn dim" onclick="goTab(\'train\',\'run\')" style="padding:14px 10px">🏃 Courir · GPS</button></div>';
+    h+='<button class="btn ghost wide" style="margin-bottom:12px" onclick="openPlanWizard()">🧭 Construire mon plan sur-mesure</button>';
+  }
+
   /* suggestions d'évolution */
   suggestions().forEach(sg=>{
     const isW=needsWeight(sg.ex);
@@ -2403,6 +2615,7 @@ function muscuBody(){
 /* ================= COURS ================= */
 function renderCours(){
   let h = '<div class="card"><div class="eyebrow">Réglages</div><h3 style="margin-bottom:10px">Ton profil d\'entraînement</h3>'
+    + '<button class="btn sun sm wide" style="margin-bottom:8px" onclick="'+(state.plan&&state.plan.active?'openPlanInfo()':'openPlanWizard()')+'">🧭 '+(state.plan&&state.plan.active?'Mon plan · '+OBJ[state.plan.objectiveKey].t:'Construire mon plan sur-mesure')+'</button>'
     + '<div class="row" style="gap:8px"><button class="btn ghost sm grow" onclick="openObj()">🎯 '+OBJ[state.objective].t+'</button>'
     + '<button class="btn ghost sm grow" onclick="openDiff()">'+DIFF[state.diff].ic+' '+DIFF[state.diff].t+'</button></div>'
     + '<button class="btn ghost sm wide" style="margin-top:8px" onclick="openRestPref()">'+RESTPREF[state.restPref||'normal'].ic+' Repos : '+RESTPREF[state.restPref||'normal'].t+' ('+restSecs()+' s)</button>'
