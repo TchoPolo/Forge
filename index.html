@@ -284,6 +284,7 @@ details.pcard .body b{color:var(--ink)}
 
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
 <input type="file" id="gpxin" style="display:none" onchange="onFile(this)">
+<input type="file" id="backupin" style="display:none" onchange="onBackupFile(this)">
 <div class="toast" id="toast"></div>
 
 <script>
@@ -1297,7 +1298,7 @@ const NUTRI = [
 
 /* ================= ÉTAT & STOCKAGE ================= */
 let state = null; let mem=false;
-function fresh(){ return {objective:'physique', prog:JSON.parse(JSON.stringify(PROGS.physique)), history:[], exlog:{}, hirt:[], diff:'normal', voice:true}; }
+function fresh(){ return {objective:'physique', prog:JSON.parse(JSON.stringify(PROGS.physique)), history:[], exlog:{}, hirt:[], diff:'normal', voice:true, weights:{}}; }
 async function load(){
   try{
     const raw = localStorage.getItem('calis:v2');
@@ -1310,6 +1311,7 @@ async function load(){
   if(state.voice===undefined) state.voice=true;
   if(!state.restPref) state.restPref='normal';
   if(!state.profile) state.profile={age:40,hrMax:180,hrRest:60};
+  if(!state.weights) state.weights={};
   if(resumeTrk()){ render(); toast('Activité en cours reprise 🏃'); return; }
   render();
 }
@@ -1367,10 +1369,32 @@ function suggestions(){
   const seen={}; return out.filter(o=>{ if(seen[o.ex])return false; seen[o.ex]=true; return true; });
 }
 function applyBump(k){
+  if(needsWeight(k)){ setWeight(k,weightOf(k)+5); state.exlog[k]=0; toast(EX[k].n+' : charge à '+weightOf(k)+' kg 🏋️'); renderTrain(); return; }
   state.prog.sessions.forEach(s=>s.items.forEach(it=>{ if(it.ex===k) it.reps=bumpReps(it.reps); }));
   state.exlog[k]=0; save(); toast(EX[k].n+' : objectif augmenté 📈'); renderTrain();
 }
 function dismissSugg(k){ state.exlog[k]=0; save(); renderTrain(); }
+/* ================= CHARGES (musculation) ================= */
+function needsWeight(k){ return !!(EX[k]&&EX[k].kg); }
+function weightOf(k){ return state.weights[k]||20; }
+function setWeight(k,v){ state.weights[k]=Math.max(5,v); save(); }
+function bumpWeight(k,d){ setWeight(k,weightOf(k)+d); if(run) renderRun(); else if(tab==='train') renderTrain(); }
+function weightSpark(k){
+  const hst=weightHistory(k);
+  if(hst.length<2) return '';
+  const w=100,h=28,vals=hst.map(x=>x.kg),mx=Math.max(...vals),mn=Math.min(...vals),bw=w/hst.length;
+  let s='<svg viewBox="0 0 '+w+' '+h+'" style="display:block;width:'+w+'px;height:'+h+'px" xmlns="http://www.w3.org/2000/svg">';
+  hst.forEach((p,i)=>{
+    const frac=mx===mn?1:(p.kg-mn)/(mx-mn), bh=4+frac*(h-8);
+    s+='<rect x="'+(i*bw+1.5)+'" y="'+(h-bh)+'" width="'+(bw-3)+'" height="'+bh+'" rx="1.5" fill="'+(i===hst.length-1?'#4D8CFF':'#2A2F38')+'"/>';
+  });
+  return s+'</svg>';
+}
+function weightHistory(k){
+  const out=[];
+  state.history.slice().reverse().forEach(x=>{ if(x.loads&&x.loads[k]!=null) out.push({date:x.date,kg:x.loads[k]}); });
+  return out;
+}
 function nextSession(){
   const order=state.prog.sessions.map(s=>s.id);
   const lastE=state.history.find(x=>x.sess && x.sess!=='J');
@@ -1509,7 +1533,7 @@ function renderGen(){
       h+='<div class="exline" style="border-left:3px solid '+catColor(e.cat)+';border-top:1px solid var(--line)">'
         +'<div class="thumb">'+figSVG(it.ex,66)+'</div>'
         +'<div class="grow"><div class="nm">'+e.n+'</div><div class="sub">'+FAMNAME[famOf(it.ex)]+' · '+e.ms+'</div></div>'
-        +'<span class="pill">'+it.sets+'×'+scaleReps(it.reps)+'</span></div>';
+        +'<span class="pill">'+it.sets+'×'+scaleReps(it.reps)+'</span>'+(needsWeight(it.ex)?'<span class="badge-sun" style="margin-left:4px">'+weightOf(it.ex)+'kg</span>':'')+'</div>';
     });
     h+='<div class="row" style="margin-top:12px"><button class="btn sun grow" onclick="launchGen()">▶ Lancer cette séance</button>'
       +'<button class="btn ghost" onclick="doGen()">🎲</button></div>';
@@ -2106,6 +2130,49 @@ function saveProfile(){
   save(); closeModal(); renderTrain(); toast('Profil cardio enregistré ❤️');
 }
 
+/* ================= SAUVEGARDE : EXPORT / IMPORT ================= */
+function exportBackup(){
+  try{
+    const payload={app:'FORGE', version:2, exportedAt:new Date().toISOString(), state:state};
+    const blob=new Blob([JSON.stringify(payload,null,1)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const d=new Date(), stamp=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    const a=document.createElement('a');
+    a.href=url; a.download='forge-sauvegarde-'+stamp+'.json';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    toast('Sauvegarde exportée 💾 — regarde dans Fichiers > Téléchargements');
+  }catch(e){ toast('Export impossible sur ce navigateur'); }
+}
+function pickBackup(){ document.getElementById('backupin').click(); }
+function onBackupFile(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    try{
+      const data=JSON.parse(rd.result);
+      const incoming = data && data.state ? data.state : data;
+      if(!incoming || typeof incoming!=='object' || !Array.isArray(incoming.history)){
+        toast('Fichier non reconnu — ce n\'est pas une sauvegarde FORGE'); inp.value=''; return;
+      }
+      const n=incoming.history.length;
+      if(!confirm('Restaurer cette sauvegarde ('+n+' séance'+(n>1?'s':'')+') ?\nTes données actuelles ('+state.history.length+' séance'+(state.history.length>1?'s':'')+') seront remplacées.')){ inp.value=''; return; }
+      state=incoming;
+      if(!state.exlog) state.exlog={};
+      if(!state.hirt) state.hirt=[];
+      if(!state.diff) state.diff='normal';
+      if(!state.restPref) state.restPref='normal';
+      if(state.voice===undefined) state.voice=true;
+      if(!state.profile) state.profile={age:40,hrMax:180,hrRest:60};
+      save();
+      inp.value='';
+      tab='today'; buildTabs(); render();
+      toast('Sauvegarde restaurée ✔');
+    }catch(e){ toast('Fichier illisible ou corrompu'); inp.value=''; }
+  };
+  rd.readAsText(f);
+}
+
 /* ================= NAVIGATION ================= */
 const ICO={
  today:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 L4 14h7l-1 8 9-12h-7z"/></svg>',
@@ -2179,9 +2246,10 @@ function renderToday(){
    +'<button class="btn dim" onclick="goTab(\'train\',\'run\')" style="padding:14px 10px">🏃 Courir · GPS</button></div>';
   /* suggestions d'évolution */
   suggestions().forEach(sg=>{
-    h += '<div class="sugg"><h3>📈 Évolution débloquée — '+EX[sg.ex].n+'</h3>'
-      +'<p>Haut de fourchette atteint sur 2 séances de suite ('+sg.reps+'). On monte d\'un cran :</p>'
-      +'<div class="row"><button class="btn sun sm" onclick="applyBump(\''+sg.ex+'\')">+ Augmenter</button>'
+    const isW=needsWeight(sg.ex);
+    h += '<div class="sugg"><h3>'+(isW?'🏋️':'📈')+' Évolution débloquée — '+EX[sg.ex].n+'</h3>'
+      +'<p>'+(isW?'Haut de fourchette atteint deux séances de suite à '+weightOf(sg.ex)+' kg. Prêt pour '+(weightOf(sg.ex)+5)+' kg ?':'Haut de fourchette atteint sur 2 séances de suite ('+sg.reps+'). On monte d\'un cran :')+'</p>'
+      +'<div class="row"><button class="btn sun sm" onclick="applyBump(\''+sg.ex+'\')">'+(isW?'+5 kg 🏋️':'+ Augmenter')+'</button>'
       +'<button class="btn ghost sm" onclick="openEx(\''+sg.ex+'\')">Variante</button>'
       +'<button class="btn dim sm" onclick="dismissSugg(\''+sg.ex+'\')">Plus tard</button></div></div>';
   });
@@ -2272,6 +2340,25 @@ function muscuBody(){
    +'<h2>Charge guidée,<br><span style="color:var(--muscu)">progression réelle</span></h2>'
    +'<p>'+mCount+' exercices calés sur les postes de ta station Domyos HG 90 Boxe : développé assis, butterfly, tirage vertical, poulie haute/basse, presse à jambes, sangle de cheville et sac de frappe. Charge max 90 kg.</p></div>';
 
+  /* ---- tes charges (mémoire des poids utilisés) ---- */
+  const usedW=Object.keys(state.weights).filter(k=>EX[k]).sort((a,b)=>{
+    const la=state.history.find(x=>x.loads&&x.loads[a]!=null), lb=state.history.find(x=>x.loads&&x.loads[b]!=null);
+    return new Date((lb&&lb.date)||0)-new Date((la&&la.date)||0);
+  });
+  if(usedW.length){
+    h+='<div class="card"><h3>🏋️ Tes charges</h3><p class="muted" style="font-size:12px;margin-bottom:8px">Mémorisées automatiquement à chaque séance. Incréments de 5 kg, comme sur ta station.</p>';
+    usedW.forEach(k=>{
+      const e=EX[k], hst=weightHistory(k), delta=hst.length>=2?hst[hst.length-1].kg-hst[0].kg:0;
+      h+='<div class="exline" style="border-left:3px solid '+catColor(e.cat)+'"><div class="thumb">'+figSVG(k,68)+'</div>'
+       +'<div class="grow"><div class="nm">'+e.n+'</div><div class="sub">'+(delta>0?'+'+delta+' kg depuis le début':(hst.length>=2?'stable':'1ère utilisation'))+'</div></div>'
+       +(weightSpark(k)?'<div style="margin-right:8px">'+weightSpark(k)+'</div>':'')
+       +'<button class="btn dim sm" onclick="bumpWeight(\''+k+'\',-5)">−5</button>'
+       +'<span style="font-family:var(--disp);font-weight:800;font-size:15px;min-width:34px;text-align:center;display:inline-block">'+weightOf(k)+'</span>'
+       +'<button class="btn dim sm" onclick="bumpWeight(\''+k+'\',5)">+5</button></div>';
+    });
+    h+='</div>';
+  }
+
   /* ---- sélecteur de zone musculaire ---- */
   h+='<div class="eyebrow" style="margin:2px 2px 8px">Muscler une zone précise</div>';
   h+='<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:12px">';
@@ -2302,7 +2389,7 @@ function muscuBody(){
         h+='<div class="sess"><div class="head"><h3>'+s.title+'</h3><span class="badge-sun">'+s.hint+'</span></div>';
         s.items.forEach(it=>{ const e=EX[it.ex];
           h+='<div class="exline" style="border-left:3px solid '+catColor(e.cat)+'" onclick="openEx(\''+it.ex+'\')"><div class="thumb">'+figSVG(it.ex,68)+'</div>'
-           +'<div class="grow"><div class="nm">'+e.n+'</div><div class="sub">'+e.ms+'</div></div><span class="pill">'+it.sets+'×'+scaleReps(it.reps)+'</span></div>'; });
+           +'<div class="grow"><div class="nm">'+e.n+'</div><div class="sub">'+e.ms+'</div></div><span class="pill">'+it.sets+'×'+scaleReps(it.reps)+'</span>'+(needsWeight(it.ex)?'<span class="badge-sun" style="margin-left:4px">'+weightOf(it.ex)+'kg</span>':'')+'</div>'; });
         h+='<div class="foot"><button class="btn sun wide" onclick="startSession(PROGS.muscu.sessions.find(z=>z.id===\''+s.id+'\'))">▶ Lancer la séance '+s.id+'</button></div></div>';
       });
     }
@@ -2321,6 +2408,10 @@ function renderCours(){
     + '<button class="btn ghost sm wide" style="margin-top:8px" onclick="openRestPref()">'+RESTPREF[state.restPref||'normal'].ic+' Repos : '+RESTPREF[state.restPref||'normal'].t+' ('+restSecs()+' s)</button>'
     + '<button class="btn ghost sm wide" style="margin-top:8px" onclick="openProfile()">❤️ Profil cardio · FC max '+prof().hrMax+' bpm</button>'
     + '<button class="btn dim sm wide" style="margin-top:8px" onclick="toggleVoice()">'+(state.voice?'🔊 Coach vocal activé':'🔇 Coach vocal coupé')+'</button></div>';
+  h += '<div class="card"><div class="eyebrow">Sauvegarde</div><h3 style="margin-bottom:6px">Tes données t\'appartiennent</h3>'
+    + '<p class="muted" style="margin-bottom:10px">Tout est stocké uniquement sur ce téléphone. Exporte une sauvegarde avant de changer d\'appareil, de réinstaller, ou juste par sécurité — surtout avec '+state.history.length+' séance'+(state.history.length>1?'s':'')+' enregistrée'+(state.history.length>1?'s':'')+'.</p>'
+    + '<div class="row"><button class="btn sun sm grow" onclick="exportBackup()">💾 Exporter</button>'
+    + '<button class="btn ghost sm grow" onclick="pickBackup()">📤 Importer</button></div></div>';
   h += '<div class="hero"><div class="eyebrow">Cours</div>'
     + '<h2>Les fondamentaux<br><span class="accent">expliqués</span></h2>'
     + '<p>Les principes qui font progresser, en entraînement comme en nutrition. Tape sur chaque carte.</p>'
@@ -2419,9 +2510,10 @@ function progBody(embed){
 
   /* Suggestions d'évolution */
   suggestions().forEach(sg=>{
-    h += '<div class="sugg"><h3>📈 Évolution débloquée — '+EX[sg.ex].n+'</h3>'
-      +'<p>Haut de fourchette atteint sur 2 séances de suite ('+sg.reps+'). Le moment de monter d\'un cran :</p>'
-      +'<div class="row"><button class="btn sun sm" onclick="applyBump(\''+sg.ex+'\')">+ Augmenter l\'objectif</button>'
+    const isW=needsWeight(sg.ex);
+    h += '<div class="sugg"><h3>'+(isW?'🏋️':'📈')+' Évolution débloquée — '+EX[sg.ex].n+'</h3>'
+      +'<p>'+(isW?'Haut de fourchette atteint deux séances de suite à '+weightOf(sg.ex)+' kg. Prêt pour '+(weightOf(sg.ex)+5)+' kg ?':'Haut de fourchette atteint sur 2 séances de suite ('+sg.reps+'). Le moment de monter d\'un cran :')+'</p>'
+      +'<div class="row"><button class="btn sun sm" onclick="applyBump(\''+sg.ex+'\')">'+(isW?'+5 kg 🏋️':'+ Augmenter l\'objectif')+'</button>'
       +'<button class="btn ghost sm" onclick="openEx(\''+sg.ex+'\')">Variante supérieure</button>'
       +'<button class="btn dim sm" onclick="dismissSugg(\''+sg.ex+'\')">Plus tard</button></div></div>';
   });
@@ -2439,7 +2531,7 @@ function progBody(embed){
         h += '<input value="'+it.sets+'×'+it.reps+'" onchange="editItem('+si+','+ii+',this.value)" aria-label="séries et répétitions">'
           + '<button class="del" onclick="delItem('+si+','+ii+')" aria-label="supprimer">✕</button>';
       } else {
-        h += '<span class="pill">'+it.sets+'×'+scaleReps(it.reps)+'</span>';
+        h += '<span class="pill">'+it.sets+'×'+scaleReps(it.reps)+'</span>'+(needsWeight(it.ex)?'<span class="badge-sun" style="margin-left:4px">'+weightOf(it.ex)+'kg</span>':'');
       }
       h += '</div>';
     });
@@ -2486,6 +2578,10 @@ function renderRun(){
    +'<div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.1em">Exercice '+(run.idx+1)+' / '+total+'</div>'
    +'<h2 style="font-size:22px;margin-top:2px">'+e.n+'</h2>'
    +'<div class="row" style="margin-top:4px"><span class="pill">'+it.sets+'×'+scaleReps(it.reps)+'</span><span class="muted" style="font-size:12px">'+e.ms+'</span></div>'
+   +(needsWeight(it.ex)?('<div class="row" style="margin-top:10px;background:var(--surface2);border:1px solid var(--line2);border-radius:14px;padding:8px 10px">'
+     +'<button class="btn dim sm" onclick="bumpWeight(\''+it.ex+'\',-5)">−5</button>'
+     +'<div class="grow" style="text-align:center"><span style="font-family:var(--disp);font-weight:800;font-size:20px;color:var(--muscu)">'+weightOf(it.ex)+'</span><span class="muted" style="font-size:12px"> kg</span></div>'
+     +'<button class="btn dim sm" onclick="bumpWeight(\''+it.ex+'\',5)">+5</button></div>'):'')
    +'<div class="runill">'+figSVG(it.ex,600)+'</div>';
   const ci=e.chain.indexOf(e.n), reg=ci>0?e.chain[ci-1]:null;
   if(run.rest>0){
@@ -2580,6 +2676,8 @@ function finishRun(){
   const setsTotal=run.done.flat().length;
   const mins=Math.max(1,Math.round((Date.now()-run.start)/60000));
   const entry={date:new Date().toISOString(), sess:s.id, title:s.title, sets:setsDone, total:setsTotal, mins:mins, exs:s.items.map(it=>it.ex)};
+  const loads={}; s.items.forEach(it=>{ if(needsWeight(it.ex)) loads[it.ex]=weightOf(it.ex); });
+  if(Object.keys(loads).length) entry.loads=loads;
   s.items.forEach((it,i)=>{
     if(run.hit[i]) state.exlog[it.ex]=(state.exlog[it.ex]||0)+1;
     else state.exlog[it.ex]=0;
@@ -2592,9 +2690,28 @@ let pending=null;
 const RPE={easy:{e:'🥱',t:'Trop facile',d:'J\'en avais encore beaucoup sous le pied.'},
            good:{e:'💪',t:'Parfait',d:'Difficile mais propre — la bonne zone.'},
            hard:{e:'😮‍💨',t:'Trop dur',d:'Technique dégradée ou séries incomplètes.'}};
+function sessionRecap(entry){
+  const prev = state.history.find(x=>x.sess && x.sess===entry.sess && x.sess!=='J' && x.sess!=='Z');
+  if(!prev) return null;
+  const dSets=entry.sets-prev.sets, dMin=entry.mins-prev.mins;
+  const d=new Date(prev.date);
+  let line = 'Par rapport au '+d.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' : ';
+  line += dSets===0 ? 'même nombre de séries' : (dSets>0?'+'+dSets:dSets)+' série'+(Math.abs(dSets)>1?'s':'');
+  if(dMin!==0) line += ', '+(dMin>0?'+':'')+dMin+' min';
+  return line;
+}
 function askRPE(entry){
   pending=entry;
-  let h='<div class="handle"></div><h2>Comment c\'était ?</h2><p class="muted" style="margin-bottom:12px">Ton ressenti affine les prochains conseils.</p>';
+  const cmp = entry.sets!==undefined ? sessionRecap(entry) : null;
+  let h='<div class="handle"></div><h2>Séance terminée 🏁</h2>'
+   +'<div class="kpi" style="margin:12px 0">'
+   +(entry.sets!==undefined?'<div><div class="v" style="color:var(--volt)">'+entry.sets+'</div><div class="l">Séries</div></div>':'')
+   +'<div><div class="v">'+entry.mins+'</div><div class="l">Minutes</div></div>'
+   +(entry.exs?'<div><div class="v">'+entry.exs.length+'</div><div class="l">Exercices</div></div>':'')
+   +(entry.tours!==undefined?'<div><div class="v">'+entry.tours+'</div><div class="l">Tours</div></div>':'')
+   +'</div>'
+   +(cmp?'<p class="muted" style="font-size:12.5px;margin-bottom:14px">📊 '+cmp+'</p>':'')
+   +'<h3 style="margin-bottom:4px">Comment c\'était ?</h3><p class="muted" style="margin-bottom:12px">Ton ressenti affine les prochains conseils.</p>';
   Object.keys(RPE).forEach(k=>{
     h+='<button class="rpebtn" onclick="setRPE(\''+k+'\')"><span class="e">'+RPE[k].e+'</span><b>'+RPE[k].t+'</b><div class="muted" style="font-size:12px;margin-top:2px">'+RPE[k].d+'</div></button>';
   });
@@ -2943,6 +3060,14 @@ function renderSuivi(){
   h+='<div class="card"><h3>Badges</h3><div class="bgrid" style="margin-top:8px">';
   badges().forEach(b=>{ h+='<div class="badge '+(b.ok?'won':'')+'"><div class="e">'+b.e+'</div><div class="n">'+b.n+'</div></div>'; });
   h+='</div></div>';
+  const topW=Object.keys(state.weights).filter(k=>EX[k]&&weightHistory(k).length>=1)
+    .sort((a,b)=>{ const ha=weightHistory(a),hb=weightHistory(b); return (hb[hb.length-1].kg-hb[0].kg)-(ha[ha.length-1].kg-ha[0].kg); }).slice(0,3);
+  if(topW.length){
+    h+='<div class="card"><div class="row"><div class="grow"><h3>🏋️ Charges en progression</h3></div><button class="btn ghost sm" onclick="goTab(\'train\',\'muscu\')">Tout voir →</button></div>';
+    topW.forEach(k=>{ const e=EX[k], hst=weightHistory(k), delta=hst.length>=2?hst[hst.length-1].kg-hst[0].kg:0;
+      h+='<div class="hline"><div><b>'+e.n+'</b><div class="d">'+(delta>0?'+'+delta+' kg depuis le début':'1ère utilisation')+'</div></div><span class="badge-sun">'+weightOf(k)+' kg</span></div>'; });
+    h+='</div>';
+  }
   h+='<button class="btn ghost wide" style="margin-bottom:12px" onclick="openRunLog()">🏃 Ajouter une course à pied</button>';
   h+='<div class="card"><h3>Historique</h3>';
   if(!state.history.length){ h+='<p class="muted">Aucune séance pour l\'instant. Lance ta première depuis l\'onglet Programme — t\'es partant ? 😉</p>'; }
