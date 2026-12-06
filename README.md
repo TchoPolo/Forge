@@ -14,6 +14,12 @@ Application web autonome (aucune dépendance, aucun serveur) de coaching sportif
 - **Difficulté ajustable** (Découverte / Normal / Intense) appliquée aux reps, durées et intervalles.
 - **Suivi** : jardin de progression vivant, niveaux, badges, carnet de régularité, ressenti post-séance.
 - **Cours** : 8 principes d'entraînement + 3 modules nutrition (déficit calorique, jours riches/modérés/pauvres, familles d'aliments).
+- **Objectif course (v22)** : plan semi-marathon ou 10 km construit jusqu'au jour J.
+  - Périodisation Fondations → Développement → Spécifique → Affûtage (2 semaines, volume −40 à −60 %, intensité conservée), décharge toutes les 4 semaines, course de préparation B intégrée.
+  - Allures EF / seuil / VMA / allure course issues du modèle Daniels & Gilbert (VDOT), recalées chaque lundi sur tes sorties réelles (meilleurs efforts, FC). Le niveau ne baisse que si la FC le confirme.
+  - Chrono estimé avec fourchette et indice de fiabilité, bilan hebdo du coach, séances modifiables (raccourcir, décaler, sauter), cible d'allure pendant le suivi GPS.
+  - Nutrition jour J au km (charge glucidique, petit-déjeuner, gels), forme/fatigue (modèle de Banister), indice d'efficacité vitesse/FC, territoire en hexagones de 250 m, export de tout le plan dans le Calendrier.
+  - Coach météo optionnel via Open-Meteo (gratuit, sans clé, données CC BY 4.0) : seule requête réseau de l'app, position arrondie à ~1 km, jamais mise en cache.
 
 ## Structure
 
@@ -41,7 +47,7 @@ L'app se lance en plein écran, sans barre de navigateur, et fonctionne hors-lig
 
 ## Données
 
-Programme, historique, badges et séances personnalisées sont enregistrés **localement sur l'appareil** (`localStorage`). Rien n'est envoyé sur un serveur — et rien n'est synchronisé entre appareils.
+Programme, historique, badges et séances personnalisées sont enregistrés **localement sur l'appareil** (`localStorage`). Rien n'est envoyé sur un serveur — et rien n'est synchronisé entre appareils. Seule exception, si tu l'actives : le coach météo envoie une position arrondie à Open-Meteo pour récupérer les prévisions.
 
 ## Mise à jour
 

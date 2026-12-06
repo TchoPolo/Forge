@@ -264,6 +264,37 @@ details.pcard .body b{color:var(--ink)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;background:var(--volt);color:#0C1400;
   font-weight:800;font-size:12.5px;padding:12px 18px;border-radius:14px;z-index:200;display:none;
   max-width:86vw;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,.5)}
+/* ---------- OBJECTIF COURSE (v22) ---------- */
+.rhero{background:linear-gradient(150deg,#0B2E2A 0%,#0E1A22 55%,#0A0F14 100%)}
+.rhero::after{background:radial-gradient(circle,rgba(0,224,199,.18),transparent 68%)}
+.wkstrip{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 10px;margin:0 -2px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.wkstrip::-webkit-scrollbar{display:none}
+.wkchip{flex:0 0 auto;min-width:46px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:7px 6px 6px;text-align:center;cursor:pointer;color:var(--ink2);font-family:var(--body)}
+.wkchip .w{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.wkchip .n{font-family:var(--disp);font-weight:800;font-size:16px;color:var(--ink);line-height:1.2}
+.wkchip i{display:block;height:3px;border-radius:2px;margin-top:5px}
+.wkchip.on{background:var(--surface3);border-color:var(--run);box-shadow:0 0 0 1px rgba(0,224,199,.35)}
+.wkchip.past{opacity:.5}
+.rs{display:flex;align-items:center;gap:11px;padding:11px 12px;border-top:1px solid var(--line);cursor:pointer}
+.rs:first-child{border-top:none}
+.rs:active{background:var(--surface2)}
+.rs .ic{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;background:var(--surface2)}
+.rs .t{font-family:var(--disp);font-weight:800;font-size:12.5px;text-transform:uppercase;line-height:1.2}
+.rs .s{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.35}
+.rs .st{font-size:16px;flex-shrink:0;min-width:18px;text-align:center}
+.conf{height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;margin:8px 0 4px}
+.conf i{display:block;height:100%;background:#FF5C29;border-radius:3px}
+.coach{background:linear-gradient(160deg,rgba(0,224,199,.10),rgba(0,224,199,.02));border:1.5px solid rgba(0,224,199,.45);border-radius:18px;padding:14px 15px;margin-bottom:12px}
+.coach .who{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#7FEFE0;font-weight:800}
+.coach h3{font-size:14.5px;margin:5px 0 7px;color:#fff;line-height:1.25}
+.coach p{font-size:13px;color:var(--ink2);margin-bottom:8px}
+.rsstep{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--ink2)}
+.rsstep:last-child{border-bottom:none}
+.rsstep b{color:var(--run);font-family:var(--disp);width:14px;flex-shrink:0}
+.hexmap svg{display:block;width:100%;height:auto}
+.hnum input{width:100%;background:var(--surface2);border:1px solid var(--line2);color:var(--ink);border-radius:11px;padding:11px;font-size:15px}
+.hnum>*{min-width:0}
+.hfield input[type=date],.hfield input[type=time],.hnum input[type=date]{min-height:46px;-webkit-appearance:none;appearance:none;display:block;min-width:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -1313,9 +1344,17 @@ async function load(){
   if(!state.profile) state.profile={age:40,hrMax:180,hrRest:60};
   if(!state.weights) state.weights={};
   if(state.plan===undefined) state.plan=null;
+  if(state.race===undefined) state.race=null;
   if(resumeTrk()){ render(); toast('Activité en cours reprise 🏃'); return; }
+  try{ raceTick(); }catch(e){}
   render();
+  try{ if(raceOn()) wxFetch(false); }catch(e){}
 }
+/* recalage du plan course au retour sur l'app (nouvelle semaine) */
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!state||!raceOn()) return;
+  try{ if(raceTick()&&!anySessionActive()) render(); wxFetch(false); }catch(e){}
+});
 async function save(){
   try{ localStorage.setItem('calis:v2', JSON.stringify(state)); }
   catch(e){ if(!mem){ mem=true; toast('Sauvegarde indisponible sur cet appareil'); } }
@@ -1604,7 +1643,7 @@ function haversine(a,b){
 function fmtDur(s){ s=Math.round(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
   return h? h+'h'+String(m).padStart(2,'0') : m+':'+String(x).padStart(2,'0'); }
 function fmtPace(sPerKm){ if(!isFinite(sPerKm)||sPerKm<=0) return '—';
-  const m=Math.floor(sPerKm/60), s=Math.round(sPerKm%60);
+  sPerKm=Math.round(sPerKm); const m=Math.floor(sPerKm/60), s=sPerKm%60;
   return m+':'+String(s).padStart(2,'0'); }
 function paceOf(r){ return r.dist>0 ? r.dur/(r.dist/1000) : 0; }
 
@@ -1885,6 +1924,7 @@ function renderTrack(){
    +'<div class="grow"><div style="font-family:var(--disp);font-weight:800;font-size:26px">'+fmtPace(pace)+'</div><div class="l" style="font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)">Allure /km</div></div>'
    +(trk.hrNow?'<div class="grow"><div style="font-family:var(--disp);font-weight:800;font-size:26px;color:'+hrLimits()[zoneIdx(trk.hrNow)].c+'">'+trk.hrNow+'</div><div class="l" style="font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)">bpm</div></div>':'')
    +'</div></div>';
+  if(trk.sport==='run'){ try{ h+=trackTarget(); }catch(e){} }
   if(trk.track.length>2) h+='<div class="card" style="padding:0;overflow:hidden">'+trackSVG({track:trk.track,sport:trk.sport},140)+'</div>';
   if(trk.splits.length) h+='<div class="card"><div class="eyebrow">Kilomètres</div>'+splitsSVG({splits:trk.splits})+'</div>';
   h+='<div class="row" style="margin-top:4px"><button class="btn dim xl grow" onclick="pauseTrack()">'+(trk.paused?'▶ Reprendre':'⏸ Pause')+'</button>'
@@ -2013,6 +2053,21 @@ function openRun(i){
   /* commentaire coach */
   h+='<div class="sugg"><h3>🧠 Analyse du coach</h3><p style="font-size:14px;color:var(--ink);font-weight:600;margin-bottom:8px">'+c.title+'</p>'
    +c.body.map(p=>'<p style="font-size:13px;margin-bottom:7px">'+p+'</p>').join('')+'</div>';
+  /* lien avec le plan course + territoire */
+  try{
+    if(raceOn()&&(R.sport||'run')==='run'){
+      const ss=rOn(ymd(R.date));
+      if(ss.length){ const s=ss[0], t=rType(s), T=RTYPE[t], P=curPaces(), dd=rDesc(s,P);
+        let v='';
+        if(t==='ef'||t==='sl'||t==='efs') v = a.pace<P.eLo-3 ? 'Trop rapide pour une endurance : la prochaine fois, ralentis. C\'est à cette allure facile que le moteur se construit.' : (a.pace>P.eHi+20?'Plus lent que la cible : aucun souci si l\'effort était facile.':'Allure parfaitement dans la cible. 👌');
+        else if(t==='race'||t==='raceB') v='Chrono enregistré : il recalibrera tes allures au prochain recalage (ou via Allures › Recalculer).';
+        else v='Séance de qualité : l\'allure moyenne inclut échauffement et récupérations, compare plutôt tes kilomètres rapides à la cible.';
+        h+='<div class="card" style="border-color:rgba(0,224,199,.4)"><div class="eyebrow" style="color:var(--run)">🎯 Séance du plan</div><h3>'+T.ic+' '+T.n+' · '+dd.title+'</h3>'
+          +'<p class="muted" style="font-size:12.5px">Cible '+dd.target+'/km · ta moyenne '+fmtPace(a.pace)+'/km. '+v+'</p></div>'; }
+    }
+    if(R.track&&R.track.length>1){ const Tt=territory(); const nf=Tt&&Tt.byRun[R.date];
+      if(nf) h+='<div class="card" style="padding:11px 13px" onclick="closeModal();setTimeout(openTerritory,200)"><b>🗺️ +'+nf+' hexagone'+(nf>1?'s':'')+'</b> <span class="muted" style="font-size:12.5px">conquis sur cette sortie · voir ton territoire →</span></div>'; }
+  }catch(e){}
   if(hasHR){
     h+='<div class="card"><h3>Zones de fréquence cardiaque'+(a.est?' <span class="badge-sun">estimé</span>':'')+'</h3><p class="muted" style="font-size:11.5px;margin-bottom:8px">Méthode Karvonen · FC max '+prof().hrMax+' · FC repos '+prof().hrRest+' bpm'+(a.est?' · répartition estimée à partir de la FC moyenne — importe le GPX pour la courbe réelle':'')+'</p>'+zonesSVG(a)
      +'<p class="muted" style="font-size:12px;margin-top:8px">'+ZONES[a.domIdx].d+'</p></div>';
@@ -2116,7 +2171,10 @@ function openProfile(){
    +'<div class="hnum" style="grid-template-columns:1fr 1fr">'
    +'<div class="hfield"><label>Âge</label><input id="p_age" type="number" inputmode="numeric" value="'+p.age+'"></div>'
    +'<div class="hfield"><label>FC repos (bpm)</label><input id="p_rest" type="number" inputmode="numeric" value="'+p.hrRest+'"></div></div>'
-   +'<div class="hfield"><label>FC max (bpm) — mesurée ou estimée</label><input id="p_max" type="number" inputmode="numeric" value="'+p.hrMax+'"></div>'
+   +'<div class="hnum" style="grid-template-columns:1fr 1fr">'
+   +'<div class="hfield"><label>FC max (bpm)</label><input id="p_max" type="number" inputmode="numeric" value="'+p.hrMax+'"></div>'
+   +'<div class="hfield"><label>Poids (kg)</label><input id="p_w" type="number" inputmode="decimal" placeholder="75" value="'+(p.weight||'')+'"></div></div>'
+   +'<p class="muted" style="font-size:12px;margin:-4px 0 10px">Le poids sert uniquement au calcul de ta nutrition jour J (grammes par kilo).</p>'
    +'<p class="muted" style="font-size:12px;margin-bottom:12px">Estimation par défaut : 220 − âge. Si tu as déjà vu une FC plus haute sur une côte ou une séance dure, mets cette valeur : ce sera plus juste.</p>'
    +'<div class="card" style="padding:12px"><div class="eyebrow">Tes zones actuelles</div>'
    + hrLimits().slice().reverse().map(z=>'<div class="row" style="padding:4px 0;font-size:12.5px"><span style="width:9px;height:9px;border-radius:50%;background:'+z.c+';display:block"></span><span class="grow">'+z.n+'</span><b>'+z.min+'-'+z.max+'</b></div>').join('')+'</div>'
@@ -2127,8 +2185,10 @@ function openProfile(){
 }
 function saveProfile(){
   const g=id=>parseInt((document.getElementById(id)||{}).value);
-  state.profile={age:g('p_age')||40, hrRest:g('p_rest')||60, hrMax:g('p_max')||(220-(g('p_age')||40))};
-  save(); closeModal(); renderTrain(); toast('Profil cardio enregistré ❤️');
+  const w=parseFloat(String((document.getElementById('p_w')||{}).value||'').replace(',','.'));
+  state.profile=Object.assign({}, state.profile||{}, {age:g('p_age')||40, hrRest:g('p_rest')||60, hrMax:g('p_max')||(220-(g('p_age')||40))});
+  if(w>30&&w<250) state.profile.weight=Math.round(w); else delete state.profile.weight;
+  save(); closeModal(); render(); toast('Profil enregistré ❤️');
 }
 
 /* ================= SAUVEGARDE : EXPORT / IMPORT ================= */
@@ -2165,6 +2225,9 @@ function onBackupFile(inp){
       if(!state.restPref) state.restPref='normal';
       if(state.voice===undefined) state.voice=true;
       if(!state.profile) state.profile={age:40,hrMax:180,hrRest:60};
+      if(!state.weights) state.weights={};
+      if(state.plan===undefined) state.plan=null;
+      if(state.race===undefined) state.race=null;
       save();
       inp.value='';
       tab='today'; buildTabs(); render();
@@ -2352,6 +2415,910 @@ function downloadPlanICS(){
   }catch(e){ toast('Export impossible sur ce navigateur'); }
 }
 
+/* ================================================================
+   OBJECTIF COURSE (v22)
+   Plan périodisé autour d'une course A (+ courses B), allures recalées
+   chaque semaine sur tes sorties réelles, prédiction avec indice de
+   fiabilité, nutrition jour J, forme & efficacité, coach météo,
+   territoire en hexagones.
+   Références : Daniels & Gilbert (VDOT), Bosquet 2007 (affûtage),
+   Thomas 2016 / Burke 2011 (nutrition), Banister (charge/forme),
+   Friel (indice d'efficacité).
+   ================================================================ */
+const RDIST={
+ '10k':{n:'10 km', m:10000, peak:{debutant:22,regulier:32,confirme:42}, longPeak:{debutant:11,regulier:13,confirme:15}},
+ semi:{n:'Semi-marathon', m:21097.5, peak:{debutant:28,regulier:38,confirme:50}, longPeak:{debutant:16,regulier:18,confirme:20}}
+};
+const BDIST={'5k':{n:'5 km',m:5000},'10k':{n:'10 km',m:10000}};
+const RLEVEL={
+ debutant:{n:'Débutant', d:'Moins de 15 km par semaine', minKm:12, long0:6, vdot:33},
+ regulier:{n:'Régulier', d:'15 à 30 km par semaine', minKm:18, long0:8, vdot:38},
+ confirme:{n:'Confirmé', d:'Plus de 30 km par semaine', minKm:26, long0:11, vdot:44}
+};
+const RPHASE={
+ F:{n:'Fondations', c:'#4FC8F0', d:'On construit le moteur aérobie : volume progressif, presque tout en endurance facile.'},
+ D:{n:'Développement', c:'#FFB020', d:'On ajoute l\'intensité : seuil et VMA en alternance, la sortie longue s\'allonge.'},
+ S:{n:'Spécifique', c:'#FF5C29', d:'On répète le jour J : blocs à allure course, sortie longue avec final rapide.'},
+ A:{n:'Affûtage', c:'#D8FF3D', d:'Volume réduit de 40 à 60 %, intensité conservée : tu arrives frais et vif.'}};
+const RTYPE={
+ ef:{n:'Endurance fondamentale', ic:'🫁', c:'#4FC8F0', q:false, why:'Le socle aérobie : capillaires, mitochondries, économie de course. Ça doit rester facile, tu dois pouvoir parler en phrases complètes. C\'est 80 % de ton volume.'},
+ efs:{n:'EF + lignes droites', ic:'⚡', c:'#4FC8F0', q:false, why:'Endurance facile puis 6 accélérations de 20 s, relâchées, presque vite. On réveille la foulée et la coordination sans créer de fatigue.'},
+ sl:{n:'Sortie longue', ic:'🛣️', c:'#8FD14F', q:false, why:'Construit l\'endurance spécifique : résistance musculaire, gestion des réserves, mental. Allure facile, sans regarder la montre.'},
+ sls:{n:'Sortie longue + final allure course', ic:'🛣️', c:'#8FD14F', q:true, why:'Les derniers kilomètres à allure course sur des jambes déjà fatiguées : la meilleure répétition du jour J. C\'est aussi là que tu testes ta nutrition.'},
+ seuil:{n:'Seuil', ic:'🔥', c:'#FFB020', q:true, why:'L\'allure que tu tiendrais environ une heure en course. Elle repousse le moment où l\'acidité s\'accumule : c\'est le nerf de la guerre sur semi.'},
+ vma:{n:'VMA', ic:'🚀', c:'#FF5C29', q:true, why:'Intervalles proches de ta VO2max : ils agrandissent le moteur. Récupère en trottinant entre les répétitions, jamais à l\'arrêt.'},
+ as:{n:'Allure course', ic:'🎯', c:'#FF5C29', q:true, why:'Mémoriser l\'allure du jour J jusqu\'à ce qu\'elle devienne automatique, sans regarder la montre.'},
+ rappel:{n:'Rappel d\'allure', ic:'🎯', c:'#D8FF3D', q:true, why:'Court et vif : garder des jambes toniques sans fatigue avant la course.'},
+ race:{n:'Jour J', ic:'🏁', c:'#D8FF3D', q:true, why:'Tout le travail est fait. Pars prudemment, mange selon ton plan, accélère si tu te sens bien après la mi-course.'},
+ raceB:{n:'Course de préparation', ic:'🎽', c:'#D8FF3D', q:true, why:'Test grandeur nature : allure, nutrition, matériel, routine d\'avant-course. Ton chrono recalibrera automatiquement tes allures.'}
+};
+const SEUILP=[[3,8],[3,10],[2,15],[4,8],[3,12],[2,20],[4,10]];
+const VMAP=[[8,400],[6,600],[5,800],[6,800],[5,1000],[4,1200]];
+const ASP=[[3,2000],[3,3000],[2,5000],[1,8000],[2,6000]];
+
+/* ---------- dates ---------- */
+function ymd(d){ d=new Date(d); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function parseYmd(s){ const a=String(s).split('-').map(Number); return new Date(a[0],a[1]-1,a[2]); }
+function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+function mondayOf(d){ const x=new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x; }
+function todayKey(){ return ymd(new Date()); }
+function fmtDay(k,opt){ return parseYmd(k).toLocaleDateString('fr-FR',opt||{weekday:'short',day:'numeric',month:'short'}); }
+function fmtHMS(s){ s=Math.round(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
+  return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0'); }
+function fmtHM(s){ s=Math.round(s/60)*60; const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return h+'h'+String(m).padStart(2,'0'); }
+function parseHMS(str,m){
+  if(!str) return null; str=String(str).trim().toLowerCase().replace(/h/g,':').replace(/'/g,':').replace(/[^0-9:]/g,'');
+  const p=str.split(':').filter(x=>x!=='').map(Number); if(!p.length||p.some(isNaN)) return null;
+  let s;
+  if(p.length===3) s=p[0]*3600+p[1]*60+p[2];
+  else if(p.length===2){ const hm=p[0]*3600+p[1]*60, ms=p[0]*60+p[1], km=(m||21097.5)/1000;
+    s = (hm>=km*150 && hm<=km*600) ? hm : ms; }
+  else s=p[0]*60;
+  return s>0?s:null;
+}
+
+/* ---------- modèle Daniels & Gilbert (VDOT) ---------- */
+function vo2Cost(v){ return -4.60+0.182258*v+0.000104*v*v; }            /* v en m/min */
+function pctMax(t){ return 0.8+0.1894393*Math.exp(-0.012778*t)+0.2989558*Math.exp(-0.1932605*t); } /* t en min */
+function vdotOf(m,s){ if(!(m>0&&s>0)) return 0; const t=s/60; return vo2Cost(m/t)/pctMax(t); }
+function velAt(vo2){ const a=0.000104,b=0.182258,c=-4.60-vo2; return (-b+Math.sqrt(b*b-4*a*c))/(2*a); }
+function paceAtPct(v,p){ return 60000/velAt(v*p); }                     /* s/km */
+function predictTime(v,m){ let lo=m/1000*100, hi=m/1000*1200;
+  for(let i=0;i<70;i++){ const mid=(lo+hi)/2; if(vdotOf(m,mid)>v) lo=mid; else hi=mid; } return (lo+hi)/2; }
+function racePaces(v){
+  return {v:v, eLo:paceAtPct(v,.70), eHi:paceAtPct(v,.62), t:paceAtPct(v,.88), i:paceAtPct(v,.975)};
+}
+function fmtRange(a,b){ return fmtPace(a)+'-'+fmtPace(b); }
+
+/* ---------- état ---------- */
+function raceOn(){ return !!(state.race&&state.race.active); }
+function rDist(){ return RDIST[(state.race&&state.race.dist)||'semi']; }
+function runKmWeeks(n,full){
+  const out=[], mon=full?addDays(mondayOf(new Date()),-7):mondayOf(new Date());   /* full : semaines complètes uniquement */
+  for(let i=n-1;i>=0;i--){ const a=addDays(mon,-7*i), b=addDays(a,7);
+    out.push(runs('run').filter(r=>{const d=new Date(r.date); return d>=a&&d<b;}).reduce((s,r)=>s+(r.dist||0),0)/1000); }
+  return out;
+}
+
+/* ---------- estimation du niveau (VDOT) ---------- */
+function vdotSources(o){
+  o=o||state.race||{};
+  const DAY=86400000, now=Date.now(), out={perf:0, perfSrc:'', hr:0, hrN:0, manual:0};
+  if(o.manual&&o.manual.m&&o.manual.s){
+    const age=(now-parseYmd(o.manual.date||ymd(new Date())))/DAY;
+    if(age<=84) out.manual=vdotOf(o.manual.m,o.manual.s);
+  }
+  const age=r=>(now-new Date(r.date))/DAY;
+  runs('run').filter(r=>age(r)>=0 && age(r)<=56 && r.dist>=3000 && r.dur>0).forEach(r=>{
+    let best=vdotOf(r.dist,r.dur), lbl=(r.dist/1000).toFixed(1).replace('.',',')+' km en '+fmtHMS(r.dur);
+    const S=r.splits||[];
+    if(S.length>=5){
+      const med=S.map(s=>s.t).sort((a,b)=>a-b)[Math.floor(S.length/2)];
+      [5,10,21].forEach(n=>{
+        if(S.length<n) return;
+        for(let i=0;i+n<=S.length;i++){
+          const w=S.slice(i,i+n); if(w.some(s=>s.t<med*0.6)) continue;   /* split aberrant (GPS) */
+          const t=w.reduce((a,s)=>a+s.t,0), v=vdotOf(n*1000,t);
+          if(v>best){ best=v; lbl=n+' km en '+fmtHMS(t); }
+        }
+      });
+    }
+    if(best>20&&best<85&&best>out.perf){ out.perf=best; out.perfSrc=lbl+' le '+new Date(r.date).toLocaleDateString('fr-FR',{day:'numeric',month:'short'}); }
+  });
+  const p=prof(), res=p.hrMax-p.hrRest, est=[];
+  runs('run').filter(r=>age(r)>=0 && age(r)<=42 && r.hrAvg && r.dur>=1200 && r.dist>=3000).forEach(r=>{
+    const v=r.dist/(r.dur/60), hrr=(r.hrAvg-p.hrRest)/res;
+    if(hrr<0.5||hrr>0.95) return;
+    const e=(vo2Cost(v)-3.5)/hrr+3.5;            /* %FCR ≈ %VO2 de réserve (Swain) */
+    if(e>20&&e<85) est.push(e);
+  });
+  if(est.length){ est.sort((a,b)=>a-b); out.hr=est[Math.floor(est.length/2)]; out.hrN=est.length; }
+  return out;
+}
+function computeVdot(o){
+  o=o||state.race||{};
+  const s=vdotSources(o), perf=Math.max(s.perf,s.manual);
+  let v, src;
+  if(perf){
+    v=perf; src=(s.manual&&s.manual>=s.perf)?'ta course de référence':'ton meilleur effort récent ('+s.perfSrc+')';
+    if(s.hr>perf){ v=perf+Math.min(3,(s.hr-perf)*0.5); src+=', corrigé par ta FC sur '+s.hrN+' sortie'+(s.hrN>1?'s':''); }
+  } else if(s.hr){ v=s.hr; src='ta fréquence cardiaque sur '+s.hrN+' sortie'+(s.hrN>1?'s':''); }
+  else { v=RLEVEL[o.level||'regulier'].vdot; src='ton niveau déclaré (aucune sortie récente exploitable)'; }
+  return {v:Math.round(v*10)/10, src:src, s:s};
+}
+/* le niveau ne baisse que si la FC le confirme : une sortie facile n'est pas une contre-performance */
+function vdotPolicy(old,vc){
+  if(!old||vc.v>=old) return {v:vc.v, why:'up'};
+  if(vc.s.hrN>=3 && vc.s.hr<old-1) return {v:Math.round(Math.max(vc.v,old-1)*10)/10, why:'down'};
+  return {v:old, why:'keep'};
+}
+function specPace(){
+  const R=state.race, D=rDist(), km=D.m/1000, pred=predictTime(R.vdotCur,D.m)/km;
+  if(R.goal){ const g=R.goal/km; if(g<pred && g>=pred*0.97) return g; }
+  return pred;
+}
+function curPaces(){ const P=racePaces(state.race.vdotCur); P.hm=specPace(); return P; }
+
+/* ---------- fiabilité de la prédiction ---------- */
+function raceConfidence(){
+  const R=state.race, s=vdotSources(R), DAY=86400000, now=Date.now(), D=rDist();
+  const mAge=(R.manual&&R.manual.date)?(now-parseYmd(R.manual.date))/DAY:999;
+  let c = s.manual?(mAge<=28?35:(mAge<=56?25:15)):(s.perf?25:(s.hr?15:5));
+  const maxLong=Math.max(0,...runs('run').filter(r=>{ const a=(now-new Date(r.date))/DAY; return a>=0&&a<=42; }).map(r=>r.dist/1000));
+  c+=Math.min(1,maxLong/(D.m/1000*0.75))*25;
+  const n28=runs('run').filter(r=>{ const a=(now-new Date(r.date))/DAY; return a>=0&&a<=28; }).length;
+  const plan28=rAll().filter(x=>{ const d=parseYmd(x.eff); return d<new Date() && (now-d)/DAY<=28; }).length;
+  c+=Math.min(1,n28/Math.max(R.runDays.length*4,plan28))*20;
+  c+=Math.min(10,s.hrN*2.5);
+  return Math.max(5,Math.min(90,Math.round(c)));
+}
+function racePrediction(){
+  const R=state.race, D=rDist(), t=predictTime(R.vdotCur,D.m), conf=raceConfidence();
+  const pct=(2+(100-conf)*0.08)/100;
+  return {t:t, lo:t*(1-pct*0.6), hi:t*(1+pct), conf:conf};
+}
+
+/* ---------- génération du plan ---------- */
+function structKm(s,P,spec){
+  const em=(P.eLo+P.eHi)/2, wc=(25*60)/em, rec=P.eHi*1.1;
+  if(s.type==='seuil') return Math.round((wc+s.reps*s.val*60/P.t+(s.reps-1)*120/rec)*2)/2;
+  if(s.type==='vma') return Math.round((wc+s.reps*s.val/1000+(s.reps-1)*90/rec)*2)/2;
+  return Math.round((wc+s.reps*s.val/1000+(s.reps-1)*120/rec)*2)/2;  /* as, rappel */
+}
+function buildRacePlan(o){
+  const today=new Date(); today.setHours(0,0,0,0);
+  const start=mondayOf(today), raceD=parseYmd(o.date), raceMon=mondayOf(raceD);
+  const N=Math.round((raceMon-start)/(7*86400000))+1;
+  if(raceD<today) return {err:'Cette date est déjà passée.'};
+  if(N<3) return {err:'Ta course est dans moins de 3 semaines : trop court pour un plan sérieux. Garde tes habitudes et on prépare la suivante.'};
+  if(N>40) return {err:'Course dans plus de 40 semaines : lance le plan plus tard, idéalement 12 à 24 semaines avant.'};
+  const D=RDIST[o.dist], L=RLEVEL[o.level];
+  const vc=computeVdot(o);
+  if(state.race&&state.race.active&&state.race.vdotCur&&!o.manual){ const pol=vdotPolicy(state.race.vdotCur,vc); if(pol.why==='keep'){ vc.v=pol.v; vc.src=state.race.vdotSrc; } else vc.v=pol.v; }
+  const P0=racePaces(vc.v), spec0=predictTime(vc.v,D.m)/(D.m/1000);
+  /* phases */
+  const nA=Math.min(2,N-1), nS=N>=10?4:Math.max(0,Math.floor((N-nA)/3));
+  const rem=N-nA-nS, nD=Math.round(rem*0.45), nF=rem-nD, lastBuild=N-nA-1;
+  const ph=[]; for(let i=0;i<N;i++) ph.push(i<nF?'F':(i<nF+nD?'D':(i<nF+nD+nS?'S':'A')));
+  /* volume et sortie longue */
+  const W=runKmWeeks(4,true), avg=W.reduce((a,b)=>a+b,0)/4;
+  let peak=D.peak[o.level];
+  if(avg>peak*0.8) peak=Math.round(avg*1.15);
+  const wk0=Math.max(L.minKm, Math.min(avg, peak*0.8));
+  const recentLong=Math.max(0,...runs('run').filter(r=>{ const a=(Date.now()-new Date(r.date))/86400000; return a>=0&&a<=28; }).map(r=>r.dist/1000));
+  const longPeak=Math.max(D.longPeak[o.level], Math.min(recentLong, D.longPeak[o.level]+2));
+  const long0=Math.max(L.long0, Math.min(recentLong, longPeak*0.8));
+  const vol=[], lng=[], dl=[]; let cur=wk0, curL=long0;
+  for(let i=0;i<N;i++){
+    if(ph[i]==='A'){ const fe=N-1-i; vol.push(Math.round(cur*(fe===0?0.45:0.70))); lng.push(fe===0?0:Math.round(curL*0.7*2)/2); dl.push(false); continue; }
+    const deload=(i+1)%4===0 && i!==lastBuild;
+    const f=Math.min(1,i/Math.max(1,lastBuild));
+    if(deload){ vol.push(Math.round(cur*0.75)); lng.push(Math.round(curL*0.75*2)/2); dl.push(true); }
+    else { cur=Math.max(cur,Math.min(wk0+(peak-wk0)*f,cur*1.10)); curL=Math.max(curL,Math.min(long0+(longPeak-long0)*f,curL+1.5));
+      vol.push(Math.round(cur)); lng.push(Math.round(curL*2)/2); dl.push(false); }
+  }
+  /* jours */
+  const days=o.runDays.slice().sort((a,b)=>a-b);
+  const longDay=days.includes(o.longDay)?o.longDay:days[days.length-1];
+  const cd=(a,b)=>{ const d=Math.abs(a-b); return Math.min(d,7-d); };
+  const far=(c,refs)=>c.slice().sort((a,b)=>(Math.min(...refs.map(r=>cd(b,r)))-Math.min(...refs.map(r=>cd(a,r))))||(a-b))[0];
+  const others=days.filter(d=>d!==longDay);
+  const q1=others.length?far(others,[longDay]):null;
+  const q2=others.length>=3?far(others.filter(d=>d!==q1),[longDay,q1]):null;
+  /* semaines */
+  const weeks=[], cnt={F:0,D:0,S:0,A:0};
+  for(let i=0;i<N;i++){
+    const p=ph[i], k=cnt[p]++, mon=addDays(start,7*i), fe=N-1-i, S=[];
+    days.forEach(dow=>{
+      const date=addDays(mon,dow-1);
+      if(date<today) return;
+      if(fe===0 && date>=raceD) return;
+      const s={date:ymd(date), dow:dow, type:'ef'};
+      if(dow===longDay && !(fe===0)){
+        if(p==='S'&&!dl[i]){ s.type='sls'; s.km=lng[i]; s.lastKm=Math.min(6,3+k); }
+        else { s.type='sl'; s.km=lng[i]; }
+      } else if(dow===q1){
+        if(p==='F') s.type='efs';
+        else if(p==='D'){ s.type=k%2===0?'seuil':'vma'; const t=s.type==='seuil'?SEUILP:VMAP, x=t[Math.min(Math.floor(k/2),t.length-1)]; s.reps=x[0]; s.val=x[1]; }
+        else if(p==='S'){ const x=ASP[Math.min(k,ASP.length-1)]; s.type='as'; s.reps=x[0]; s.val=x[1]; }
+        else if(fe===0){ s.type='rappel'; s.reps=3; s.val=1000; }
+        else { s.type='as'; s.reps=2; s.val=3000; }
+        if(dl[i]&&s.reps>1) s.reps--;
+      } else if(dow===q2 && !dl[i] && (p==='D'||p==='S')){
+        if(days.length>=5){
+          if(p==='D'){ s.type=k%2===0?'vma':'seuil'; const t=s.type==='seuil'?SEUILP:VMAP, x=t[Math.min(Math.floor(k/2),t.length-1)]; s.reps=x[0]; s.val=x[1]; }
+          else s.type='efs';   /* spécifique : 2 séances clés + endurance, on respecte le 80/20 */
+        } else s.type='efs';
+      }
+      S.push(s);
+    });
+    S.forEach(s=>{ if(['seuil','vma','as','rappel'].includes(s.type)) s.km=structKm(s,P0,spec0); });
+    const easy=S.filter(s=>s.type==='ef'||s.type==='efs');
+    const used=S.reduce((a,s)=>a+((s.type==='ef'||s.type==='efs')?0:(s.km||0)),0);
+    const lw=S.find(s=>s.type==='sl'||s.type==='sls'), cap=fe===0?6:Math.min(14,lw?Math.max(4,lw.km-1):14);
+    const each=easy.length?Math.max(fe===0?3:4,Math.min(cap,(vol[i]-used)/easy.length)):0;
+    easy.forEach(s=>s.km=Math.round(each*2)/2);
+    if(fe===0){ const eve=S.find(s=>s.date===ymd(addDays(raceD,-1))&&(s.type==='ef'||s.type==='efs'));
+      if(eve){ eve.type='ef'; eve.km=Math.min(eve.km,4); eve.note='Veille de course : 20 min très faciles + 3 accélérations'; } }
+    if(fe===0) S.push({date:ymd(raceD), dow:isoDow(raceD), type:'race', km:Math.round(D.m/100)/10});
+    S.sort((a,b)=>a.date<b.date?-1:1);
+    weeks.push({i:i, start:ymd(mon), phase:p, k:k, deload:dl[i], sessions:S, renfo:[], b:null});
+  }
+  /* courses B */
+  (o.bRaces||[]).forEach(b=>{
+    if(!b.date) return; const bd=parseYmd(b.date); if(bd<today) return;
+    const wi=Math.round((mondayOf(bd)-start)/(7*86400000));
+    if(wi<0||wi>=N-nA) return;
+    const Wk=weeks[wi], bk=ymd(bd), prev=ymd(addDays(bd,-1)), nxt=ymd(addDays(bd,1)), nxt2=ymd(addDays(bd,2));
+    Wk.sessions=Wk.sessions.filter(s=>s.date!==bk);
+    Wk.sessions.forEach(s=>{
+      if(['seuil','vma','as'].includes(s.type)){ s.type='ef'; delete s.reps; delete s.val; s.km=Math.min(s.km,6); }
+      if(s.date===prev){ s.type='ef'; s.km=4; delete s.lastKm; s.note='Déblocage : 20 à 25 min très faciles'; }
+      if(s.date===nxt){ s.type='ef'; s.km=Math.min(s.km||5,5); delete s.lastKm; s.note='Récupération : footing très lent'; }
+      if(s.date===nxt2 && (s.type==='sl'||s.type==='sls')){ s.type='ef'; s.km=Math.round((s.km||8)*0.6*2)/2; delete s.lastKm; }
+    });
+    Wk.sessions.push({date:bk, dow:isoDow(bd), type:'raceB', km:BDIST[b.dist].m/1000, bdist:b.dist, name:b.name||''});
+    Wk.sessions.sort((a,c)=>a.date<c.date?-1:1);
+    Wk.b=Object.assign({},b);
+  });
+  /* renfo coureur */
+  if(o.strengthDays&&o.strengthDays.length){
+    const ids=['A','B','C']; let n=0;
+    weeks.forEach(Wk=>{
+      const fe=N-1-Wk.i; let ds=o.strengthDays.slice().sort((a,b)=>a-b);
+      if(Wk.phase==='S'||Wk.deload) ds=ds.slice(0,1);
+      if(Wk.phase==='A') ds= fe===1?ds.slice(0,1):[];
+      ds.forEach(dow=>{ const d=addDays(parseYmd(Wk.start),dow-1); if(d<today) return;
+        Wk.renfo.push({date:ymd(d), dow:dow, sessId:Wk.phase==='A'?'B':ids[n++%3]}); });
+    });
+  }
+  return {active:true, createdAt:new Date().toISOString(), dist:o.dist, name:o.name||'', date:o.date, goal:o.goal||null,
+    level:o.level, runDays:days, longDay:longDay, bRaces:o.bRaces||[], strengthDays:o.strengthDays||[], time:o.time||'18:00',
+    manual:o.manual||null, start:ymd(start), N:N, weeks:weeks, vdot0:vc.v, vdotCur:vc.v, vdotSrc:vc.src,
+    vdotLog:[{wk:ymd(start), v:vc.v}], overrides:{}, reviews:[], props:{}, lastTick:ymd(start),
+    wx:(state.race&&state.race.wx)?state.race.wx:null, nutri:(state.race&&state.race.nutri)?state.race.nutri:{gel:25, rate:45}};
+}
+
+/* ---------- séances effectives (avec modifications) ---------- */
+function rAll(){
+  const R=state.race; if(!R) return [];
+  const out=[];
+  R.weeks.forEach(w=>w.sessions.forEach(s=>{
+    const o=R.overrides[s.date]||{}, x=Object.assign({w:w.i, phase:w.phase}, s);
+    x.eff=o.to||s.date; if(o.skip) x.skip=true; if(o.scale) x.scale=o.scale; if(o.easy) x.easy=true; if(o.to) x.moved=true;
+    out.push(x);
+  }));
+  return out;
+}
+function rOn(key){ return rAll().filter(s=>s.eff===key); }
+function rRenfoOn(key){ const R=state.race; if(!R) return null; for(const w of R.weeks){ const f=w.renfo.find(x=>x.date===key); if(f) return f; } return null; }
+function rType(s){ return (s.easy&&RTYPE[s.type].q&&s.type!=='race'&&s.type!=='raceB')?'ef':s.type; }
+function rKm(s){ return Math.round((s.km||0)*(s.scale||1)*2)/2; }
+function rWeekIdx(d){ const R=state.race; return Math.round((mondayOf(d)-parseYmd(R.start))/(7*86400000)); }   /* round : robuste au changement d'heure */
+function rStatus(s){
+  if(s.skip) return 'skip';
+  const acts=runs('run').filter(r=>ymd(r.date)===s.eff), km=acts.reduce((a,r)=>a+r.dist/1000,0);
+  const need=(s.type==='race'||s.type==='raceB')?rKm(s)*0.9:rKm(s)*0.5;
+  if(km>0 && km>=need) return 'done';
+  if(km>0) return 'partial';
+  const t=todayKey(); if(s.eff<t) return 'missed'; if(s.eff===t) return 'today'; return 'todo';
+}
+const RSTATUS={done:{ic:'✅',t:'Fait'}, partial:{ic:'🟡',t:'Partiel'}, missed:{ic:'⭕',t:'Manquée'}, skip:{ic:'⏭️',t:'Sautée'}, today:{ic:'👉',t:'Aujourd\'hui'}, todo:{ic:'',t:''}};
+
+/* ---------- description d'une séance ---------- */
+function rDesc(s,P){
+  P=P||curPaces();
+  const t=rType(s), km=rKm(s), E=fmtRange(P.eLo,P.eHi), D=rDist();
+  let reps=s.reps, steps=[], title='', target='', mins=0;
+  if(reps&&s.scale) reps=Math.max(1,Math.round(reps*s.scale));
+  const em=(P.eLo+P.eHi)/2, warm='15 min d\'échauffement en endurance ('+E+'/km)', cool='10 min de retour au calme';
+  if(t==='ef'){ title=km+' km en endurance'; steps=[km+' km à '+E+'/km, en aisance respiratoire']; target=E; mins=km*em/60; if(s.note) steps.push(s.note); }
+  else if(t==='efs'){ title=km+' km + lignes droites'; steps=[Math.max(1,km-1)+' km à '+E+'/km','6 × 20 s de lignes droites, relâché, retour en marchant']; target=E; mins=km*em/60+6; }
+  else if(t==='sl'){ title=km+' km sortie longue'; steps=[km+' km à '+E+'/km, sans forcer'];
+    if(km>=14) steps.push('Au-delà de 75 min : emporte de l\'eau'); target=E; mins=km*em/60; }
+  else if(t==='sls'){ const lk=Math.min(s.lastKm||3,Math.max(1,km-4)); title=km+' km dont '+lk+' à allure course';
+    steps=[(km-lk)+' km à '+E+'/km', lk+' derniers km à '+fmtPace(P.hm)+'/km', 'Teste ta nutrition du jour J : un gel vers 40 min']; target=fmtPace(P.hm); mins=((km-lk)*em+lk*P.hm)/60; }
+  else if(t==='seuil'){ title=reps+' × '+s.val+' min au seuil'; steps=[warm, reps+' × '+s.val+' min à '+fmtPace(P.t)+'/km · récup 2 min en trottinant', cool]; target=fmtPace(P.t);
+    mins=25+reps*s.val+(reps-1)*2; }
+  else if(t==='vma'){ const per=s.val/1000*P.i; title=reps+' × '+s.val+' m VMA'; steps=[warm+' + 4 lignes droites', reps+' × '+s.val+' m à '+fmtPace(P.i)+'/km (≈ '+fmtDur(per)+' chacun) · récup 1:30 en trottinant', cool]; target=fmtPace(P.i);
+    mins=25+(reps*per+(reps-1)*90)/60; }
+  else if(t==='as'||t==='rappel'){ const k=s.val/1000; title=(reps>1?reps+' × '+k+' km':k+' km continu')+' allure course';
+    steps=[warm, (reps>1?reps+' × '+k+' km':k+' km')+' à '+fmtPace(P.hm)+'/km'+(reps>1?' · récup 2 min':''), cool]; target=fmtPace(P.hm);
+    mins=25+(reps*k*P.hm+(reps-1)*120)/60; }
+  else if(t==='race'){ const pt=P.hm*D.m/1000; title=D.n+(state.race.name?' · '+state.race.name:'');
+    steps=['Objectif du jour : '+fmtHMS(pt)+' ('+fmtPace(P.hm)+'/km)','3 premiers km 5 s/km plus lents que l\'allure cible','Nutrition : suis ton plan jour J (Course › Nutrition)']; target=fmtPace(P.hm); mins=pt/60; }
+  else if(t==='raceB'){ const B=BDIST[s.bdist]||BDIST['10k'], pt=predictTime(state.race.vdotCur,B.m); title=(s.name||B.n)+' · course test';
+    steps=['À fond : estimation '+fmtHMS(pt)+' ('+fmtPace(pt/(B.m/1000))+'/km)','Ou en test d\'allure course si tu préfères t\'économiser','Ton chrono recalibrera tes allures automatiquement']; target=fmtPace(pt/(B.m/1000)); mins=pt/60; }
+  return {title:title, steps:steps, target:target, mins:Math.round(mins), km:km};
+}
+
+/* ---------- recalage hebdomadaire ---------- */
+function dayLoads(days){
+  const L={}, now=new Date(); now.setHours(0,0,0,0);
+  state.history.forEach(x=>{ const k=ymd(x.date); const v = x.type==='run' ? (analyze(x).effort||(x.mins||0)*2) : (x.mins||0)*1.5; L[k]=(L[k]||0)+v; });
+  const out=[]; for(let i=days-1;i>=0;i--){ const k=ymd(addDays(now,-i)); out.push({k:k, v:L[k]||0}); }
+  return out;
+}
+function fitness(days){
+  const pre=120, all=dayLoads(days+pre), a1=1-Math.exp(-1/42), a2=1-Math.exp(-1/7);
+  let ctl=0, atl=0; const out=[];
+  all.forEach((d,i)=>{ ctl+=(d.v-ctl)*a1; atl+=(d.v-atl)*a2; if(i>=pre) out.push({k:d.k, ctl:ctl, atl:atl, tsb:ctl-atl}); });
+  return out;
+}
+function raceTick(){
+  if(!raceOn()) return false;
+  const R=state.race, thisMon=ymd(mondayOf(new Date()));
+  if(R.lastTick===thisMon) return false;
+  if(todayKey()>R.date){ R.lastTick=thisMon; save(); return false; }
+  const prevMon=ymd(addDays(mondayOf(new Date()),-7));
+  const S=rAll().filter(s=>s.eff>=prevMon && s.eff<thisMon && s.eff>=ymd(R.createdAt));
+  const planned=S.filter(s=>!s.skip).length, done=S.filter(s=>rStatus(s)==='done').length;
+  const kmPlan=S.filter(s=>!s.skip).reduce((a,s)=>a+rKm(s),0);
+  const kmDone=runs('run').filter(r=>{const k=ymd(r.date); return k>=prevMon&&k<thisMon;}).reduce((a,r)=>a+r.dist/1000,0);
+  const old=R.vdotCur, vc=computeVdot(R), pol=vdotPolicy(old,vc), msg=[];
+  if(Math.abs(pol.v-old)>=0.3){
+    const P0=racePaces(old), P1=racePaces(pol.v);
+    R.vdotCur=pol.v; R.vdotSrc=vc.src; R.vdotLog.push({wk:thisMon, v:pol.v});
+    msg.push((pol.v>old?'📈 Tes allures accélèrent':'📉 Tes allures ralentissent un peu, ta FC le confirme')+' : seuil '+fmtPace(P0.t)+' → <b>'+fmtPace(P1.t)+'</b>/km, endurance '+fmtRange(P1.eLo,P1.eHi)+'/km. Source : '+vc.src+'.');
+  } else if(pol.why==='keep' && vc.v<old-0.3) msg.push('Aucune donnée plus rapide cette semaine : je garde tes allures. Une course ou un effort soutenu les fera bouger.');
+  else { if(pol.why==='up') R.vdotSrc=vc.src; msg.push('Allures stables cette semaine : rien ne justifie de les changer.'); }
+  let prop=null;
+  if(planned>=2){
+    const r=done/planned;
+    if(r<0.6){
+      R.weeks.filter(w=>w.start>=thisMon && w.phase!=='A').slice(0,2).forEach(w=>w.sessions.forEach(s=>{ if(s.type==='ef'||s.type==='efs'||s.type==='sl') s.km=Math.max(3,Math.round(s.km*0.9*2)/2); }));
+      msg.push('Semaine incomplète ('+done+'/'+planned+') : j\'allège de 10 % les deux prochaines semaines. On consolide au lieu d\'empiler, c\'est comme ça qu\'on évite la blessure.');
+      if(done===0) msg.push('Rien d\'enregistré : si tu as couru sans l\'enregistrer ici, importe ou saisis tes sorties pour que je cale le plan sur la réalité.');
+    } else if(r>=0.99) msg.push('Semaine complète ('+done+'/'+planned+'). Constance parfaite : c\'est elle qui fait progresser.');
+    else msg.push(done+'/'+planned+' séances faites. Solide, on garde le cap.');
+  }
+  const F=fitness(1)[0];
+  if(F && F.ctl>5 && F.atl/F.ctl>1.3){
+    prop={id:'load-'+thisMon, title:'Charge en forte hausse', text:'Ta charge des 7 derniers jours dépasse de '+Math.round((F.atl/F.ctl-1)*100)+' % ta moyenne des 6 dernières semaines. Je te propose d\'alléger cette semaine de 15 %.', act:'scaleWeek', arg:thisMon};
+  }
+  R.reviews.forEach(r=>r.seen=true);
+  R.reviews.push({wk:prevMon, planned:planned, done:done, kmPlan:Math.round(kmPlan), kmDone:Math.round(kmDone*10)/10, msg:msg, prop:prop, seen:false});
+  R.lastTick=thisMon;
+  save();
+  return true;
+}
+function rRecalcNow(){
+  const R=state.race, old=R.vdotCur, vc=computeVdot(R), pol=vdotPolicy(old,vc);
+  R.vdotCur=pol.v; if(pol.why!=='keep') R.vdotSrc=vc.src;
+  if(Math.abs(pol.v-old)>=0.1) R.vdotLog.push({wk:todayKey(), v:pol.v});
+  save(); closeModal(); render();
+  toast(Math.abs(pol.v-old)<0.1?(pol.why==='keep'&&vc.v<old?'Allures conservées : aucune donnée plus rapide':'Allures inchangées'):'Allures recalculées 🎯');
+}
+
+/* ---------- actions sur une séance ---------- */
+function rOverride(key){ const R=state.race; if(!R.overrides[key]) R.overrides[key]={}; return R.overrides[key]; }
+function rShorten(key){ const o=rOverride(key); o.scale = o.scale ? undefined : 0.75; if(!o.scale) delete o.scale; save(); closeModal(); render(); toast(o.scale?'Séance raccourcie de 25 %':'Durée d\'origine rétablie'); }
+function rSkip(key){ if(!confirm('Sauter cette séance ? Pas de rattrapage : on ne double jamais.')) return; rOverride(key).skip=true; save(); closeModal(); render(); toast('Séance sautée. On repart sur la suivante.'); }
+function rMove(key){
+  const s=rAll().find(x=>x.date===key); if(!s) return;
+  const to=ymd(addDays(parseYmd(s.eff),1));
+  if(to>=state.race.date){ toast('Impossible : ce serait sur ou après le jour de la course'); return; }
+  if(rOn(to).length){ toast('Demain contient déjà une séance : raccourcis ou saute plutôt celle-ci'); return; }
+  rOverride(key).to=to; save(); closeModal(); render(); toast('Séance déplacée au '+fmtDay(to,{weekday:'long',day:'numeric'}));
+}
+function rRestore(key){ delete state.race.overrides[key]; save(); closeModal(); render(); toast('Séance d\'origine rétablie'); }
+function rProp(id,accept){
+  const R=state.race; R.props[id]=accept?'ok':'no';
+  const all=R.reviews.map(r=>r.prop).filter(Boolean).concat(R.wxProp?[R.wxProp]:[]);
+  const p=all.find(x=>x.id===id);
+  if(accept&&p){
+    if(p.act==='scaleWeek'){ rAll().filter(s=>s.eff>=p.arg && s.eff<ymd(addDays(parseYmd(p.arg),7)) && s.type!=='race' && s.type!=='raceB').forEach(s=>{ rOverride(s.date).scale=0.85; }); toast('Semaine allégée de 15 %'); }
+    if(p.act==='heat'){ const o=rOverride(p.arg); o.scale=0.75; if(p.easy) o.easy=true; toast('Séance adaptée à la chaleur 🌡️'); }
+  }
+  save(); render();
+}
+function rSeen(i){ state.race.reviews[i].seen=true; save(); render(); }
+
+/* ---------- météo (Open-Meteo, sans clé, CC BY 4.0) ---------- */
+function wxEnable(){
+  if(!navigator.geolocation){ toast('Localisation indisponible sur cet appareil'); return; }
+  toast('Localisation en cours…');
+  navigator.geolocation.getCurrentPosition(p=>{
+    const R=state.race; R.wx={lat:Math.round(p.coords.latitude*100)/100, lon:Math.round(p.coords.longitude*100)/100, at:0, h:null};
+    save(); wxFetch(true);
+  }, e=>{ toast(e&&e.code===1?'Autorise la localisation pour Safari dans Réglages':'Position introuvable, réessaie dehors'); }, {enableHighAccuracy:false, timeout:12000, maximumAge:3600000});
+}
+function wxFetch(force){
+  const R=state.race; if(!R||!R.wx||R.wx.lat==null) return;
+  if(!force && R.wx.h && Date.now()-R.wx.at<3*3600000) return;
+  const u='https://api.open-meteo.com/v1/forecast?latitude='+R.wx.lat+'&longitude='+R.wx.lon
+    +'&hourly=temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m&forecast_days=16&timezone=auto';
+  fetch(u).then(r=>r.ok?r.json():Promise.reject()).then(j=>{
+    if(!j||!j.hourly) return;
+    R.wx.h={t:j.hourly.time, temp:j.hourly.temperature_2m, app:j.hourly.apparent_temperature, rain:j.hourly.precipitation_probability, wind:j.hourly.wind_speed_10m};
+    R.wx.at=Date.now(); save();
+    if(!trk&&!run&&!hrun&&(tab==='today'||(tab==='train'&&disc==='run'))) render();
+    if(force) toast('Météo activée ☀️');
+  }).catch(()=>{ if(force) toast('Météo injoignable pour l\'instant'); });
+}
+function wxAt(key,hh){
+  const R=state.race; if(!R||!R.wx||!R.wx.h) return null;
+  const idx=R.wx.h.t.indexOf(key+'T'+String(hh).padStart(2,'0')+':00'); if(idx<0) return null;
+  return {temp:R.wx.h.temp[idx], app:R.wx.h.app[idx], rain:R.wx.h.rain[idx], wind:R.wx.h.wind[idx]};
+}
+function heatPct(app){ return app>17.5?(app-17.5)*0.4:0; }   /* ≈0,3-0,4 % par degré hors zone idéale */
+function wxCoach(s){
+  if(!s) return null;
+  const hh=(s.type==='race'||s.type==='raceB')?9:parseInt((state.race.time||'18:00').split(':')[0]), w=wxAt(s.eff,hh); if(!w) return null;
+  const t=rType(s), q=RTYPE[t].q, P=curPaces(), add=Math.round(P.eLo*heatPct(w.app)/100);
+  const base='<b>'+Math.round(w.temp)+'°</b> ressenti '+Math.round(w.app)+'° à '+hh+'h'+(w.rain>=40?' · pluie '+w.rain+' %':'')+(w.wind>=30?' · vent '+Math.round(w.wind)+' km/h':'');
+  if(w.app>=28) return {lvl:'hot', base:base, txt:'Grosse chaleur : la même séance coûtera beaucoup plus cher à ton corps. Je te propose de la raccourcir de 25 %'+(q?' et de la passer en endurance':'')+'. On rattrapera sur les suivantes.', prop:{id:'wx-'+s.date, title:'Il fait chaud, on adapte ton plan', act:'heat', arg:s.date, easy:q}};
+  if(w.app>=24) return {lvl:'warm', base:base, txt:'Chaud : cours à la fréquence cardiaque, pas à l\'allure. Compte environ +'+add+' s/km pour le même effort. Si tu peux, décale au matin.'};
+  if(w.app<=-3) return {lvl:'cold', base:base, txt:'Froid : échauffement plus long et progressif, attention au verglas. Couvre tête et mains.'};
+  if(w.rain>=70||w.wind>=35) return {lvl:'rain', base:base, txt:(w.wind>=35?'Vent fort : fais l\'aller face au vent, le retour sera plus facile. Juge l\'effort, pas l\'allure.':'Grosse pluie probable : semelles accrocheuses, vaseline anti-frottements, et c\'est tout. On y va.')};
+  return {lvl:'ok', base:base, txt:'Conditions favorables, rien à adapter.'};
+}
+
+/* ---------- territoire (hexagones) ---------- */
+const HEX=250;
+function hexOf(lat,lon,lat0){ const x=lon*111320*Math.cos(lat0*Math.PI/180), y=lat*110540;
+  let q=(Math.sqrt(3)/3*x-y/3)/HEX, r=(2/3*y)/HEX, s=-q-r;
+  let rq=Math.round(q), rr=Math.round(r), rs=Math.round(s);
+  const dq=Math.abs(rq-q), dr=Math.abs(rr-r), ds=Math.abs(rs-s);
+  if(dq>dr&&dq>ds) rq=-rr-rs; else if(dr>ds) rr=-rq-rs;
+  return rq+','+rr; }
+function territory(){
+  const R=runs().filter(r=>r.track&&r.track.length>1).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+  if(!R.length) return null;
+  const lat0=Math.round(R[0].track[0].lat), cells={}, byRun={};
+  R.forEach(r=>{
+    const seen={}; let prev=null;
+    r.track.forEach(p=>{
+      const pts=[p];
+      if(prev){ const d=haversine(prev,p); if(d>HEX*0.6 && d<3000){ const n=Math.ceil(d/(HEX*0.5)); for(let i=1;i<n;i++) pts.unshift({lat:prev.lat+(p.lat-prev.lat)*i/n, lon:prev.lon+(p.lon-prev.lon)*i/n}); } }
+      pts.forEach(x=>{ seen[hexOf(x.lat,x.lon,lat0)]=1; });
+      prev=p;
+    });
+    let fresh=0;
+    Object.keys(seen).forEach(k=>{ if(!cells[k]){ cells[k]={n:0, first:r.date}; fresh++; } cells[k].n++; });
+    byRun[r.date]=fresh;
+  });
+  return {cells:cells, lat0:lat0, byRun:byRun, area:Object.keys(cells).length*(3*Math.sqrt(3)/2*HEX*HEX)/1e6};
+}
+function territorySVG(T,lastRun){
+  const keys=Object.keys(T.cells); if(!keys.length) return '';
+  const pts=keys.map(k=>{ const a=k.split(',').map(Number); return {k:k, x:HEX*Math.sqrt(3)*(a[0]+a[1]/2), y:HEX*1.5*a[1]}; });
+  const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y);
+  const x0=Math.min(...xs)-HEX, x1=Math.max(...xs)+HEX, y0=Math.min(...ys)-HEX, y1=Math.max(...ys)+HEX;
+  const W=320, H=Math.max(180,Math.min(360,W*(y1-y0)/Math.max(1,(x1-x0)))), sc=Math.min(W/(x1-x0),H/(y1-y0));
+  const ox=(W-(x1-x0)*sc)/2, oy=(H-(y1-y0)*sc)/2;
+  const tx=x=>ox+(x-x0)*sc, ty=y=>H-(oy+(y-y0)*sc);
+  const wk=Date.now()-7*86400000;
+  let s='<svg viewBox="0 0 '+W+' '+H.toFixed(0)+'" xmlns="http://www.w3.org/2000/svg"><rect width="'+W+'" height="'+H.toFixed(0)+'" fill="#0C1016"/>';
+  pts.forEach(p=>{
+    const c=T.cells[p.k], fresh=new Date(c.first).getTime()>=wk;
+    const col=fresh?'#FF5C29':(c.n>=5?'#D8FF3D':(c.n>=2?'#00E0C7':'#1F6F68'));
+    let d=''; for(let i=0;i<6;i++){ const a=Math.PI/180*(60*i-30); d+=(i?'L':'M')+tx(p.x+HEX*0.94*Math.cos(a)).toFixed(1)+','+ty(p.y+HEX*0.94*Math.sin(a)).toFixed(1); }
+    s+='<path d="'+d+'Z" fill="'+col+'" fill-opacity="'+(fresh?.85:(c.n>=5?.75:.55))+'" stroke="'+col+'" stroke-opacity=".9" stroke-width="1"/>';
+  });
+  if(lastRun&&lastRun.track){
+    const kx=111320*Math.cos(T.lat0*Math.PI/180);
+    s+='<polyline points="'+lastRun.track.map(p=>tx(p.lon*kx).toFixed(1)+','+ty(p.lat*110540).toFixed(1)).join(' ')+'" fill="none" stroke="#fff" stroke-width="1.6" stroke-opacity=".75" stroke-linejoin="round"/>';
+  }
+  const bar=1000*sc; s+='<rect x="12" y="'+(H-16).toFixed(0)+'" width="'+bar.toFixed(1)+'" height="3" rx="1.5" fill="#B6BDC9"/><text x="12" y="'+(H-21).toFixed(0)+'" font-size="9" fill="#B6BDC9" font-family="sans-serif">1 km</text>';
+  s+='<text x="'+(W-12)+'" y="20" font-size="11" fill="#B6BDC9" text-anchor="end" font-family="sans-serif" font-weight="700">N ↑</text>';
+  return s+'</svg>';
+}
+
+/* ---------- graphiques ---------- */
+function lineSVG(series,opt){
+  opt=opt||{}; const W=320, H=opt.h||120, pad=8;
+  const all=series.flatMap(s=>s.v.filter(v=>v!=null)); if(!all.length) return '';
+  let mn=Math.min(...all), mx=Math.max(...all); if(opt.zero) mn=Math.min(0,mn); if(mx-mn<1e-6){ mx+=1; mn-=1; }
+  const n=Math.max(...series.map(s=>s.v.length));
+  const X=i=>pad+(W-2*pad)*i/Math.max(1,n-1), Y=v=>H-18-(H-30)*(v-mn)/(mx-mn);
+  let s='<svg viewBox="0 0 '+W+' '+H+'" style="display:block;width:100%;height:auto" xmlns="http://www.w3.org/2000/svg">';
+  if(opt.zero&&mn<0) s+='<line x1="0" x2="'+W+'" y1="'+Y(0).toFixed(1)+'" y2="'+Y(0).toFixed(1)+'" stroke="#2A2F38"/>';
+  series.forEach(se=>{
+    const P=se.v.map((v,i)=>v==null?null:[X(i),Y(v)]).filter(Boolean);
+    if(se.dots) P.forEach(p=>{ s+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="3" fill="'+se.c+'"/>'; });
+    else if(P.length>1) s+='<polyline points="'+P.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')+'" fill="none" stroke="'+se.c+'" stroke-width="'+(se.w||2.4)+'" stroke-linecap="round" stroke-linejoin="round"'+(se.dash?' stroke-dasharray="4 4"':'')+'/>';
+  });
+  if(opt.l) s+='<text x="2" y="'+(H-4)+'" font-size="9" fill="#7C8493" font-family="sans-serif">'+opt.l+'</text>';
+  if(opt.r) s+='<text x="'+(W-2)+'" y="'+(H-4)+'" font-size="9" fill="#7C8493" text-anchor="end" font-family="sans-serif">'+opt.r+'</text>';
+  return s+'</svg>';
+}
+function efficiency(){
+  const p=prof(), L=hrLimits(), DAY=86400000, now=Date.now();
+  return runs('run').filter(r=>r.hrAvg && r.dur>=1200 && r.dist>=3000 && (now-new Date(r.date))/DAY<=120 && r.hrAvg<=L[2].max)
+    .map(r=>({d:new Date(r.date), ef:(r.dist/(r.dur/60))/r.hrAvg})).sort((a,b)=>a.d-b.d);
+}
+function efTrend(E){
+  if(E.length<3) return null;
+  const t0=E[0].d.getTime(), xs=E.map(e=>(e.d-t0)/86400000), ys=E.map(e=>e.ef);
+  const mx=xs.reduce((a,b)=>a+b,0)/xs.length, my=ys.reduce((a,b)=>a+b,0)/ys.length;
+  let num=0, den=0; xs.forEach((x,i)=>{ num+=(x-mx)*(ys[i]-my); den+=(x-mx)*(x-mx); });
+  const slope=den?num/den:0; return slope*30/my*100;   /* % par mois */
+}
+
+/* ================================================================
+   UI : carte du jour, tableau de bord, fiches
+   ================================================================ */
+function rDaysTo(){ return Math.round((parseYmd(state.race.date)-parseYmd(todayKey()))/86400000); }
+function rCurWeek(){ const R=state.race; const i=Math.max(0,Math.min(R.N-1,rWeekIdx(new Date()))); return R.weeks[i]; }
+function rCoachCards(){
+  const R=state.race; let h='';
+  R.reviews.forEach((rv,i)=>{
+    if(rv.seen) return;
+    h+='<div class="coach fx"><div class="who">💬 Bilan de ta semaine · coach FORGE</div><h3>Semaine du '+fmtDay(rv.wk,{day:'numeric',month:'long'})+' : '+(rv.planned?rv.done+'/'+rv.planned+' séances, ':'')+String(rv.kmDone).replace('.',',')+' km courus</h3>'
+      +rv.msg.map(m=>'<p>'+m+'</p>').join('');
+    if(rv.prop && !R.props[rv.prop.id]) h+='<p><b>'+rv.prop.title+'.</b> '+rv.prop.text+'</p><div class="row"><button class="btn sun sm grow" onclick="rProp(\''+rv.prop.id+'\',true)">Accepter</button><button class="btn dim sm grow" onclick="rProp(\''+rv.prop.id+'\',false)">Refuser</button></div>';
+    h+='<button class="btn dim sm wide" style="margin-top:8px" onclick="rSeen('+i+')">Compris 👍</button></div>';
+  });
+  return h;
+}
+function rWxCard(s){
+  const R=state.race;
+  if(!R.wx||R.wx.lat==null) return '<button class="btn dim sm wide" style="margin-bottom:12px" onclick="wxEnable()">🌤️ Activer le coach météo (localisation approximative)</button>';
+  const c=wxCoach(s); if(!c) return '';
+  if(c.prop){ R.wxProp=c.prop;
+    if(R.props[c.prop.id]==='ok') c.txt='Séance adaptée à la chaleur. Cours à la fréquence cardiaque, pas à l\'allure, et bois avant de partir.';
+    else if(R.props[c.prop.id]==='no') c.txt='Tu maintiens la séance : cours à la fréquence cardiaque, ralentis sans culpabiliser, et bois avant de partir.'; }
+  if(c.prop && !R.props[c.prop.id] && rStatus(s)!=='done')
+    return '<div class="coach fx" style="border-color:rgba(255,92,41,.55);background:linear-gradient(160deg,rgba(255,92,41,.12),rgba(255,92,41,.02))"><div class="who" style="color:#FF9A70">💬 Coach FORGE · météo</div><h3>'+c.prop.title+'</h3><p>'+c.base+'. '+c.txt+'</p>'
+      +'<div class="row"><button class="btn sun sm grow" onclick="rProp(\''+c.prop.id+'\',true)">Accepter</button><button class="btn dim sm grow" onclick="rProp(\''+c.prop.id+'\',false)">Refuser</button></div></div>';
+  return '<div class="card" style="padding:11px 13px"><p class="muted" style="font-size:12.5px">🌤️ '+c.base+'. '+c.txt+'</p></div>';
+}
+function raceResult(){
+  const R=state.race, D=rDist(), r=runs('run').find(x=>ymd(x.date)===R.date && x.dist>=D.m*0.9);
+  return r?{t:r.dur, pace:paceOf(r), r:r}:null;
+}
+function racePastCard(){
+  const R=state.race, D=rDist(), res=raceResult();
+  let h='<div class="coach"><div class="who">🏁 '+D.n+(R.name?' · '+R.name:'')+' · terminé</div>';
+  if(res){ const pred=predictTime(R.vdotCur,D.m), v=vdotOf(D.m,res.t), diff=res.t-pred;
+    h+='<h3>Chrono : '+fmtHMS(res.t)+' ('+fmtPace(res.pace)+'/km)</h3><p>Estimation de la veille : '+fmtHMS(pred)+'. '+(Math.abs(diff)<60?'Pile dans la cible.':(diff<0?'Tu as fait mieux de '+fmtDur(-diff)+' : bravo.':'Plus lent de '+fmtDur(diff)+' : on analyse (météo, départ, nutrition) et on repart.'))
+      +(R.goal?' Objectif '+fmtHMS(R.goal)+' '+(res.t<=R.goal?'<b style="color:var(--ok)">atteint</b>.':'pas atteint cette fois.'):'')+'</p><p>Ton nouvel indice de niveau : <b>'+v.toFixed(1).replace('.',',')+'</b>. Il servira de base au prochain plan.</p>';
+  } else h+='<h3>La course est passée</h3><p>Importe ou saisis ta course (même date, distance complète) pour obtenir ton bilan et recalibrer ton niveau.</p>';
+  h+='<p>Après un '+D.n.toLowerCase()+', compte environ une semaine de footings très faciles avant de reprendre l\'intensité.</p>'
+    +'<div class="row"><button class="btn sun sm grow" onclick="openRaceWizard()">🎯 Nouvel objectif</button><button class="btn dim sm grow" onclick="deleteRacePlan()">Clore ce plan</button></div></div>';
+  return h;
+}
+function raceTodayCard(){
+  if(todayKey()>state.race.date) return racePastCard();
+  const R=state.race, k=todayKey(), S=rOn(k), dt=rDaysTo(), wk=rCurWeek(), ph=RPHASE[wk.phase];
+  let h=rCoachCards();
+  h+='<div class="row" style="margin:2px 2px 8px"><div class="eyebrow grow" style="margin:0;color:var(--run)">🎯 '+rDist().n+(R.name?' · '+R.name:'')+'</div>'
+    +'<span class="eyebrow" style="margin:0">'+(dt>0?'J-'+dt:(dt===0?'Jour J':'Terminé'))+' · S'+(wk.i+1)+'/'+R.N+' · <span style="color:'+ph.c+'">'+ph.n+'</span></span></div>';
+  if(!S.length){
+    h+='<div class="card" style="display:flex;gap:12px;align-items:center"><div style="font-size:28px">🌿</div><div class="grow"><h3 style="margin:0">Pas de course aujourd\'hui</h3><p class="muted" style="font-size:12.5px">'
+      +(wk.deload?'Semaine de décharge : récupère, tu assimiles le travail.':'Récupération : marche, mobilité, sommeil. C\'est là que tu progresses.')+'</p></div>'
+      +'<button class="btn dim sm" onclick="openRaceWeek('+wk.i+')">Semaine</button></div>';
+  } else {
+    const s=S[0], t=rType(s), T=RTYPE[t], d=rDesc(s), st=rStatus(s);
+    h+='<div class="big" onclick="openRaceSession(\''+s.date+'\')"><div class="ill" style="aspect-ratio:16/8;background:linear-gradient(150deg,#08312E,#0B1E22 60%,#0A1114);display:flex;align-items:center;justify-content:center;font-size:50px">'+T.ic+'</div>'
+      +'<span class="badge-sun cnr">'+(st==='done'?'✓ Fait':(s.skip?'Sautée':(s.scale?'Adaptée':'Prévu aujourd\'hui')))+'</span>'
+      +'<div class="ov"><div class="eyebrow" style="margin-bottom:4px;color:'+T.c+'">'+T.n+'</div><h3>'+d.title+'</h3><p>≈ '+d.km+' km · '+d.mins+' min · cible '+d.target+'/km</p></div></div>';
+    if(st!=='done'&&!s.skip) h+='<div class="row" style="margin-bottom:12px"><button class="btn sun xl grow" onclick="startTrack(\'run\')">▶ Démarrer (GPS)</button>'
+      +'<button class="btn dim" onclick="openManual()" aria-label="saisir">✍️</button><button class="btn dim" onclick="openRaceSession(\''+s.date+'\')" aria-label="modifier">⋯</button></div>';
+    h+=rWxCard(s);
+  }
+  const rf=(!state.plan||!state.plan.active)?rRenfoOn(k):null;
+  if(rf){ const ps=PROGS.perf.sessions.find(x=>x.id===rf.sessId)||PROGS.perf.sessions[0], done=state.history.some(x=>x.sess===ps.id&&ymd(x.date)===k);
+    h+='<div class="sess d-muscu" style="cursor:pointer" onclick="startSession(PROGS.perf.sessions.find(x=>x.id===\''+ps.id+'\'))"><div class="head"><h3>💪 Renfo coureur · '+ps.title.split('·')[1].trim()+'</h3><span class="badge-sun">'+(done?'✓ Fait':ps.items.length+' exos')+'</span></div>'
+      +'<div style="padding:10px 13px" class="muted">Prévu par ton plan course. Tape pour démarrer.</div></div>'; }
+  return h;
+}
+function raceDash(){
+  const R=state.race;
+  if(!raceOn()){
+    return '<div class="coach"><div class="who">🎯 Nouveau · Objectif course</div><h3>Prépare ton semi-marathon</h3>'
+      +'<p>Plan périodisé jusqu\'au jour J, allures recalculées chaque semaine sur tes vraies sorties, chrono estimé avec indice de fiabilité, stratégie nutrition au km, coach météo.</p>'
+      +'<button class="btn sun wide" onclick="openRaceWizard()">Construire mon plan course</button></div>';
+  }
+  if(todayKey()>R.date){
+    let h=racePastCard()+'<div class="wkstrip" id="wkstrip">';
+    R.weeks.forEach(w=>{ h+='<button class="wkchip past" onclick="openRaceWeek('+w.i+')"><div class="w">'+(w.i===R.N-1?'🏁':(w.b?'🎽':'Sem'))+'</div><div class="n">'+(w.i+1)+'</div><i style="background:'+RPHASE[w.phase].c+'"></i></button>'; });
+    return h+'</div><div class="grid2" style="margin-bottom:16px"><button class="btn dim" style="padding:13px 8px" onclick="openForme()">📈 Forme & efficacité</button><button class="btn dim" style="padding:13px 8px" onclick="openTerritory()">🗺️ Territoire</button></div>';
+  }
+  const wk=rCurWeek(), pr=racePrediction(), dt=rDaysTo(), D=rDist();
+  let h='<div class="hero rhero"><div class="eyebrow" style="color:#7FEFE0">🎯 '+D.n+(R.name?' · '+R.name:'')+'</div>'
+    +'<h2>'+(dt>0?'J-'+dt:(dt===0?'Jour J':'Course passée'))+'</h2><p>'+fmtDay(R.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · semaine '+(wk.i+1)+'/'+R.N+' · '+RPHASE[wk.phase].n+'</p>'
+    +'<div class="card" style="margin:12px 0 0;background:rgba(8,9,11,.55)"><div class="row"><div class="grow"><div class="eyebrow" style="margin:0">Chrono estimé aujourd\'hui</div>'
+    +'<div style="font-family:var(--disp);font-weight:800;font-size:28px;color:#fff">'+fmtHM(pr.lo)+' - '+fmtHM(pr.hi)+'</div></div>'
+    +'<div style="text-align:right"><div class="eyebrow" style="margin:0">Fiabilité</div><div style="font-family:var(--disp);font-weight:800;font-size:22px;color:#FF5C29">'+pr.conf+' %</div></div></div>'
+    +'<div class="conf"><i style="width:'+pr.conf+'%"></i></div>'
+    +'<p style="font-size:11.5px;margin-top:6px">Valeur centrale '+fmtHMS(pr.t)+' ('+fmtPace(pr.t/(D.m/1000))+'/km).'
+    +(R.goal?' Objectif '+fmtHMS(R.goal)+' : '+(R.goal>=pr.t?'<b style="color:var(--ok)">déjà à ta portée</b>.':'encore <b>'+fmtDur(R.goal>0?(pr.t-R.goal):0)+'</b> à gagner.'):'')
+    +' <a href="#" style="color:var(--run)" onclick="openConfHelp();return false">Comment c\'est calculé ?</a></p></div></div>';
+  h+=rCoachCards();
+  /* bandeau des semaines */
+  h+='<div class="wkstrip" id="wkstrip">';
+  R.weeks.forEach(w=>{ const on=w.i===wk.i, past=w.i<wk.i;
+    h+='<button class="wkchip'+(on?' on':'')+(past?' past':'')+'" onclick="openRaceWeek('+w.i+')"><div class="w">'+(w.i===R.N-1?'🏁':(w.b?'🎽':'Sem'))+'</div><div class="n">'+(w.i+1)+'</div><i style="background:'+RPHASE[w.phase].c+(w.deload?';opacity:.45':'')+'"></i></button>'; });
+  h+='</div><div class="row" style="flex-wrap:wrap;gap:6px;margin:-2px 2px 12px">'+Object.keys(RPHASE).map(p=>'<span class="tag"><i style="background:'+RPHASE[p].c+'"></i>'+RPHASE[p].n+'</span>').join('')+'</div>';
+  h+=rWeekCard(wk);
+  h+='<div class="grid2" style="margin-bottom:8px">'
+    +'<button class="btn dim" style="padding:13px 8px" onclick="openPaces()">🎯 Allures & zones</button>'
+    +'<button class="btn dim" style="padding:13px 8px" onclick="openNutrition()">🍌 Nutrition jour J</button>'
+    +'<button class="btn dim" style="padding:13px 8px" onclick="openForme()">📈 Forme & efficacité</button>'
+    +'<button class="btn dim" style="padding:13px 8px" onclick="openTerritory()">🗺️ Territoire</button></div>'
+    +'<div class="grid2" style="margin-bottom:16px"><button class="btn ghost sm" onclick="downloadRaceICS()">📅 Plan dans mon calendrier</button>'
+    +'<button class="btn ghost sm" onclick="openRaceSettings()">⚙️ Réglages du plan</button></div>';
+  return h;
+}
+function rWeekCard(w){
+  const end=ymd(addDays(parseYmd(w.start),7)), S=rAll().filter(s=>s.eff>=w.start&&s.eff<end).sort((a,b)=>a.eff<b.eff?-1:1);
+  const km=S.filter(s=>!s.skip).reduce((a,s)=>a+rKm(s),0), P=curPaces();
+  let h='<div class="sess" style="margin-bottom:12px"><div class="head"><div><h3>Semaine '+(w.i+1)+' · '+RPHASE[w.phase].n+(w.deload?' · décharge':'')+'</h3>'
+    +'<div class="muted" style="font-size:11.5px">'+fmtDay(w.start,{day:'numeric',month:'short'})+' · ≈ '+Math.round(km)+' km'+(w.b?' · course test':'')+'</div></div>'
+    +'<span class="tag"><i style="background:'+RPHASE[w.phase].c+'"></i>'+S.length+' sortie'+(S.length>1?'s':'')+'</span></div><div>';
+  if(!S.length) h+='<div class="rs"><div class="s">Aucune sortie restante cette semaine.</div></div>';
+  const items=S.map(s=>({k:s.eff, o:1, s:s})).concat(w.renfo.map(r=>({k:r.date, o:2, r:r}))).sort((a,b)=>a.k<b.k?-1:(a.k>b.k?1:a.o-b.o));
+  items.forEach(it=>{
+    if(it.s){ const s=it.s, t=rType(s), T=RTYPE[t], d=rDesc(s,P), st=rStatus(s);
+      h+='<div class="rs" onclick="openRaceSession(\''+s.date+'\')"><div class="ic" style="color:'+T.c+'">'+T.ic+'</div><div class="grow"><div class="t">'+fmtDay(s.eff,{weekday:'short',day:'numeric'})+' · '+T.n+'</div>'
+        +'<div class="s">'+d.title+' · cible '+d.target+'/km'+(s.moved?' · déplacée':'')+(s.scale?' · raccourcie':'')+'</div></div><div class="st">'+RSTATUS[st].ic+'</div></div>'; }
+    else { const r=it.r, ps=PROGS.perf.sessions.find(x=>x.id===r.sessId), dn=ps&&state.history.some(x=>x.sess===ps.id&&ymd(x.date)===r.date);
+      h+='<div class="rs" onclick="startSession(PROGS.perf.sessions.find(x=>x.id===\''+r.sessId+'\'))"><div class="ic" style="color:var(--muscu)">💪</div><div class="grow"><div class="t">'+fmtDay(r.date,{weekday:'short',day:'numeric'})+' · Renfo coureur</div><div class="s">'+(ps?ps.title:'')+'</div></div><div class="st">'+(dn?'✅':'')+'</div></div>'; }
+  });
+  return h+'</div></div>';
+}
+function rScrollStrip(){ const st=document.getElementById('wkstrip'), el=st&&st.querySelector('.wkchip.on'); if(!el) return;
+  st.scrollLeft=Math.max(0,el.offsetLeft-st.offsetLeft-st.clientWidth/2+el.offsetWidth/2); }
+function openRaceWeek(i){
+  const R=state.race, w=R.weeks[i];
+  let h='<div class="handle"></div><div class="eyebrow" style="color:'+RPHASE[w.phase].c+'">'+RPHASE[w.phase].n+(w.deload?' · semaine de décharge':'')+'</div><h2>Semaine '+(i+1)+' / '+R.N+'</h2>'
+    +'<p class="muted" style="margin-bottom:12px">'+RPHASE[w.phase].d+(w.deload?' Cette semaine, le volume baisse d\'environ 25 % : tu assimiles les 3 semaines précédentes.':'')+'</p>'
+    +rWeekCard(w)+'<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+function openRaceSession(key){
+  const s=rAll().find(x=>x.date===key); if(!s) return;
+  const t=rType(s), T=RTYPE[t], P=curPaces(), d=rDesc(s,P), st=rStatus(s), L=hrLimits(), today=todayKey();
+  const zr = (t==='ef'||t==='efs'||t==='sl') ? L[0].min+'-'+L[1].max : (t==='seuil'?L[3].min+'-'+L[3].max:(t==='vma'?L[4].min+'+':L[2].min+'-'+L[3].max));
+  let h='<div class="handle"></div><div class="eyebrow" style="color:'+T.c+'">'+T.ic+' '+T.n+' · '+fmtDay(s.eff,{weekday:'long',day:'numeric',month:'long'})+'</div><h2>'+d.title+'</h2>'
+    +'<div class="kpi" style="margin-top:12px"><div><div class="v" style="color:var(--run)">≈ '+d.km+'</div><div class="l">km</div></div><div><div class="v">'+d.mins+'</div><div class="l">min</div></div>'
+    +'<div><div class="v" style="color:var(--volt)">'+d.target+'</div><div class="l">allure /km</div></div><div><div class="v" style="color:#FF5C29;font-size:15px">'+zr+'</div><div class="l">FC cible</div></div></div>';
+  if(st!=='todo'&&st!=='today') h+='<div class="card" style="padding:11px 13px"><b>'+RSTATUS[st].ic+' '+RSTATUS[st].t+'</b>'+(st==='done'||st==='partial'?' · '+runs('run').filter(r=>ymd(r.date)===s.eff).map(r=>(r.dist/1000).toFixed(1).replace('.',',')+' km à '+fmtPace(paceOf(r))+'/km').join(', '):'')+'</div>';
+  h+='<div class="card"><h3>Déroulé</h3>'+d.steps.map((x,i)=>'<div class="rsstep"><b>'+(i+1)+'</b><span>'+x+'</span></div>').join('')+'</div>';
+  h+='<div class="card"><h3>Pourquoi cette séance</h3><p class="muted">'+T.why+'</p></div>';
+  const c=wxCoach(s); if(c&&(s.eff===today||s.eff===ymd(addDays(new Date(),1)))) h+='<div class="card" style="padding:11px 13px"><p class="muted" style="font-size:12.5px">🌤️ '+c.base+'. '+c.txt+'</p></div>';
+  if(s.eff===today&&st!=='done'&&!s.skip) h+='<button class="btn sun xl wide" style="margin-bottom:8px" onclick="closeModal();startTrack(\'run\')">▶ Démarrer (GPS)</button>';
+  if(s.type!=='race'&&s.eff>=today&&st!=='done'){
+    if(R_OV(key)) h+='<button class="btn ghost wide" style="margin-bottom:8px" onclick="rRestore(\''+key+'\')">↩️ Rétablir la séance d\'origine</button>';
+    if(!s.skip) h+='<div class="hfield"><label>Un imprévu ?</label><div class="row" style="gap:6px"><button class="btn dim sm grow" onclick="rShorten(\''+key+'\')">'+(s.scale?'Durée normale':'Raccourcir')+'</button>'
+      +'<button class="btn dim sm grow" onclick="rMove(\''+key+'\')">Demain</button><button class="btn dim sm grow" onclick="rSkip(\''+key+'\')">Sauter</button></div></div>';
+  }
+  h+='<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+function R_OV(key){ const o=state.race.overrides[key]; return !!(o&&Object.keys(o).length); }
+function openConfHelp(){
+  const R=state.race, s=vdotSources(R);
+  let h='<div class="handle"></div><h2>🔮 Comment je calcule</h2><p class="muted" style="margin-bottom:10px">Ton niveau est résumé par un indice de performance (modèle Daniels & Gilbert, VDOT), actuellement <b>'+String(R.vdotCur).replace('.',',')+'</b>.</p>'
+    +'<div class="card"><h3>Sources utilisées</h3><ul class="dots">'
+    +'<li>Course de référence : '+(s.manual?'oui (indice '+s.manual.toFixed(1).replace('.',',')+')':'aucune saisie')+'</li>'
+    +'<li>Meilleur effort sur 8 semaines : '+(s.perf?s.perfSrc+' (indice '+s.perf.toFixed(1).replace('.',',')+')':'aucun')+'</li>'
+    +'<li>Estimation par la FC sur 6 semaines : '+(s.hr?s.hrN+' sortie'+(s.hrN>1?'s':'')+' (indice '+s.hr.toFixed(1).replace('.',',')+')':'aucune sortie avec FC')+'</li></ul>'
+    +'<p class="muted" style="font-size:12.5px;margin-top:8px">Retenu : '+R.vdotSrc+'.</p></div>'
+    +'<div class="card"><h3>La fiabilité</h3><p class="muted">Elle monte avec : une course récente chronométrée, des sorties longues proches de la distance, la régularité sur 4 semaines, et des sorties avec FC. La fourchette se resserre quand la fiabilité monte.</p>'
+    +'<p class="muted" style="margin-top:8px"><b>Pour la faire grimper vite :</b> cours un 5 ou 10 km à fond (course B ou seul), et importe tes sorties avec la FC.</p></div>'
+    +'<p class="muted" style="font-size:11.5px;margin-bottom:12px">Limite assumée : une sortie d\'entraînement n\'est jamais à fond, donc l\'estimation est prudente tant qu\'aucune course récente n\'est enregistrée.</p>'
+    +'<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+function openPaces(){
+  const R=state.race, P=curPaces(), L=hrLimits(), D=rDist();
+  const row=(n,v,z,d)=>'<div class="hline"><div><b style="font-family:var(--body);font-size:13.5px">'+n+'</b><div class="d">'+d+'</div></div><div style="text-align:right"><b style="font-family:var(--disp);font-size:16px">'+v+'</b><div class="d">'+z+'</div></div></div>';
+  const log=R.vdotLog.map(x=>x.v);
+  let h='<div class="handle"></div><h2>🎯 Tes allures</h2><p class="muted" style="margin-bottom:12px">Calculées sur ton niveau actuel : on s\'entraîne là où on est, pas là où on rêve d\'être. Seule exception, l\'allure course s\'aligne sur ton objectif s\'il est à moins de 3 % de ton niveau. Recalées chaque lundi.</p>'
+    +'<div class="card ptable">'
+    +row('Endurance (EF)', fmtRange(P.eLo,P.eHi), 'FC '+L[0].min+'-'+L[1].max, '80 % du volume, sorties longues')
+    +row('Allure '+(D.m>15000?'semi':'10 km'), fmtPace(P.hm), 'FC '+L[2].min+'-'+L[3].max, 'Blocs spécifiques'+(R.goal&&Math.abs(P.hm-R.goal/(D.m/1000))<1?' · alignée sur ton objectif':''))
+    +row('Seuil', fmtPace(P.t), 'FC '+L[3].min+'-'+L[3].max, 'Tenable environ 1 h en course')
+    +row('VMA (intervalles)', fmtPace(P.i), 'FC '+L[4].min+'+', 'Répétitions de 400 à 1 200 m')+'</div>'
+    +'<div class="card"><h3>Évolution de ton indice</h3>'+(log.length>1?lineSVG([{v:log,c:'#00E0C7'}],{h:90,l:'Début du plan',r:'Aujourd\'hui : '+String(R.vdotCur).replace('.',',')}):'<p class="muted">Première valeur : '+String(R.vdotCur).replace('.',',')+'. La courbe apparaîtra au fil des recalages hebdomadaires.</p>')
+    +'<p class="muted" style="font-size:12px;margin-top:8px">Source : '+R.vdotSrc+'.</p></div>'
+    +'<button class="btn ghost wide" style="margin-bottom:8px" onclick="rRecalcNow()">🔄 Recalculer maintenant</button>'
+    +'<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+
+/* ---------- nutrition jour J ---------- */
+function nutriPlan(){
+  const R=state.race, D=rDist(), N=R.nutri||{gel:25,rate:45}, w=prof().weight||0;
+  const T=(R.goal&&R.goal<predictTime(R.vdotCur,D.m)*1.03)?R.goal:predictTime(R.vdotCur,D.m);
+  const pace=T/(D.m/1000), mins=T/60;
+  const out={T:T, mins:mins, w:w, load: T>90*60, intake:[], rate:N.rate, gel:N.gel};
+  if(mins>=75){
+    const every=N.gel/N.rate*60;           /* minutes entre deux prises */
+    for(let m=Math.max(25,every*0.8); m<mins-12; m+=every){ const km=m*60/pace; out.intake.push({min:Math.round(m), km:Math.round(km*2)/2, ravito:Math.round(km/5)*5}); }
+  }
+  out.total=out.intake.length*N.gel;
+  return out;
+}
+function setNutri(f,v){ state.race.nutri=state.race.nutri||{gel:25,rate:45}; state.race.nutri[f]=v; save(); openNutrition(); }
+function openNutrition(){
+  const R=state.race, n=nutriPlan(), w=n.w;
+  let h='<div class="handle"></div><h2>🍌 Nutrition jour J</h2><p class="muted" style="margin-bottom:12px">Calée sur ton chrono visé ('+fmtHMS(n.T)+')'+(w?' et ton poids ('+w+' kg)':'')+'. Règle d\'or : rien de nouveau le jour J, tout se teste en sortie longue.</p>';
+  if(!w) h+='<div class="card" style="border-color:var(--volt)"><p class="muted">Renseigne ton poids dans le profil pour obtenir des quantités au gramme près.</p><button class="btn sun sm wide" style="margin-top:8px" onclick="closeModal();setTimeout(openProfile,200)">❤️ Compléter mon profil</button></div>';
+  h+='<div class="card"><h3>J-2 et J-1 · '+(n.load?'charge en glucides':'pas de charge nécessaire')+'</h3>';
+  if(n.load) h+='<p class="muted">Course de plus de 90 min : vise <b>10 à 12 g de glucides par kilo et par jour</b> pendant 36 à 48 h'+(w?', soit <b>'+(w*10)+' à '+(w*12)+' g par jour</b>':'')+'. Moins de fibres et de gras ces deux jours pour ménager la digestion.</p>'
+    +'<p class="muted" style="font-size:12px;margin-top:6px">Repères : 100 g de pâtes crues ≈ 70 g de glucides · une demi-baguette ≈ 70 g · une banane ≈ 25 g.</p>';
+  else h+='<p class="muted">Course de moins de 90 min : ton alimentation habituelle, riche en glucides la veille, suffit. Une surcharge n\'apporte rien ici.</p>';
+  h+='</div><div class="card"><h3>Le matin · 3 h avant</h3><p class="muted">Vise <b>1 à 4 g de glucides par kilo</b> dans les 1 à 4 h avant le départ. Pratique : 2 à 3 g/kg environ 3 h avant'+(w?', soit <b>'+(w*2)+' à '+(w*3)+' g</b>':'')+'. Repas que tu connais, pauvre en fibres. Bois à ta soif.</p></div>';
+  h+='<div class="card"><h3>Pendant la course</h3>';
+  if(n.mins<75) h+='<p class="muted">Course d\'environ une heure : pas besoin de manger. Un peu de boisson sucrée ou un simple rinçage de bouche peut aider en fin de course.</p>';
+  else {
+    h+='<p class="muted" style="margin-bottom:8px">Recommandation pour 1 à 2,5 h d\'effort : <b>30 à 60 g de glucides par heure</b>.</p>'
+      +'<div class="hfield"><label>Ton rythme</label><div class="row">'+[30,45,60].map(r=>'<button class="btn '+(n.rate===r?'sun':'dim')+' sm grow" onclick="setNutri(\'rate\','+r+')">'+r+' g/h</button>').join('')+'</div></div>'
+      +'<div class="hfield"><label>Glucides par gel</label><div class="row">'+[20,25,30,40].map(g=>'<button class="btn '+(n.gel===g?'sun':'dim')+' sm grow" onclick="setNutri(\'gel\','+g+')">'+g+' g</button>').join('')+'</div></div>';
+    n.intake.forEach((x,i)=>{ h+='<div class="hline"><div><b>Gel '+(i+1)+' · '+n.gel+' g</b><div class="d">vers '+x.min+' min de course'+(x.ravito>0&&Math.abs(x.ravito-x.km)<=1.5?' · prends-le au ravito du km '+x.ravito:'')+'</div></div><span class="badge-sun" style="white-space:nowrap">km '+String(x.km).replace('.',',')+'</span></div>'; });
+    h+='<p class="muted" style="font-size:12px;margin-top:8px">Total : '+n.total+' g sur '+fmtHM(n.T)+'. Avale chaque gel avec quelques gorgées d\'eau. Les ravitaillements sont souvent tous les 5 km : vérifie le règlement de ta course.</p>';
+  }
+  h+='</div><div class="card"><h3>Hydratation</h3><p class="muted">Bois selon ta soif, par petites gorgées aux ravitos. Boire trop est aussi un risque : inutile de forcer.</p></div>'
+    +'<p class="muted" style="font-size:11px;margin-bottom:12px">Sources : Thomas et al., 2016 (ACSM, Academy of Nutrition and Dietetics, Dietitians of Canada) ; Burke et al., 2011. Repères généraux, à ajuster avec un professionnel si tu as une contrainte de santé.</p>'
+    +'<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+
+/* ---------- forme & efficacité ---------- */
+function openForme(){
+  const F=fitness(84), last=F[F.length-1], E=efficiency(), tr=efTrend(E);
+  const tsb=last?last.tsb:0, ctl=last?last.ctl:0;
+  const tsbTxt = !ctl?'Pas encore assez d\'historique.':(tsb>5?'Frais : idéal avant une course ou une séance clé.':(tsb>-10?'Équilibré : tu encaisses bien la charge.':(tsb>-25?'Fatigue productive : normal en période de construction.':'Fatigue élevée : surveille le sommeil, allège si les jambes sont lourdes.')));
+  let h='<div class="handle"></div><h2>📈 Forme & efficacité</h2>'
+    +'<div class="kpi" style="margin-top:10px"><div><div class="v" style="color:var(--run)">'+Math.round(ctl)+'</div><div class="l">Forme</div></div><div><div class="v" style="color:#FF5C29">'+Math.round(last?last.atl:0)+'</div><div class="l">Fatigue</div></div><div><div class="v" style="color:'+(tsb>=-10?'var(--ok)':'#FFB020')+'">'+(tsb>0?'+':'')+Math.round(tsb)+'</div><div class="l">Fraîcheur</div></div></div>'
+    +'<div class="card"><h3>Forme qui monte, fatigue maîtrisée</h3>'+lineSVG([{v:F.map(x=>x.ctl),c:'#00E0C7',w:2.8},{v:F.map(x=>x.atl),c:'#FF5C29',dash:true,w:1.8}],{h:120,l:'12 semaines',r:'━ forme  ┅ fatigue'})
+    +'<p class="muted" style="font-size:12.5px;margin-top:8px">'+tsbTxt+'</p><p class="muted" style="font-size:11px;margin-top:6px">Forme = charge moyenne sur 42 jours, fatigue = sur 7 jours (modèle de Banister). Charge = minutes pondérées par zone cardiaque, toutes séances FORGE confondues.</p></div>'
+    +'<div class="card"><h3>Indice d\'efficacité</h3>';
+  if(E.length>=2){
+    h+=lineSVG([{v:E.map(e=>e.ef*100),c:'#D8FF3D',dots:true}],{h:100,l:E.length+' sorties faciles avec FC',r:'mètres/min par battement ×100'})
+      +'<p class="muted" style="font-size:12.5px;margin-top:8px">'+(tr==null?'Encore une sortie et je calcule ta tendance.':(tr>1?'Tu cours <b>plus vite au même cœur</b> : +'+tr.toFixed(1).replace('.',',')+' % par mois. Ton moteur aérobie progresse.':(tr<-1?'L\'indice baisse ('+tr.toFixed(1).replace('.',',')+' % par mois) : fatigue, chaleur ou manque de sommeil. Lève le pied quelques jours.':'Stable : ta progression se consolide.')))+'</p>';
+  } else h+='<p class="muted">Il me faut au moins 2 sorties faciles (Z1 à Z3) de plus de 20 min avec FC. Importe tes GPX ou saisis la FC moyenne.</p>';
+  h+='<p class="muted" style="font-size:11px;margin-top:6px">Vitesse divisée par la FC moyenne (méthode Friel), sur tes sorties faciles uniquement pour comparer ce qui est comparable.</p></div>'
+    +'<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+
+/* ---------- territoire ---------- */
+function openTerritory(){
+  const T=territory(); const R=runs().filter(r=>r.track&&r.track.length>1);
+  let h='<div class="handle"></div><h2>🗺️ Ton territoire</h2>';
+  if(!T){ h+='<p class="muted" style="margin:8px 0 14px">Chaque sortie GPS conquiert des hexagones de 250 m. Lance un suivi GPS ou importe un GPX pour commencer ta carte.</p><button class="btn dim wide" onclick="closeModal()">Fermer</button>'; }
+  else {
+    const n=Object.keys(T.cells).length, wk=Date.now()-7*86400000, fresh=Object.values(T.cells).filter(c=>new Date(c.first).getTime()>=wk).length;
+    h+='<p class="muted" style="margin-bottom:10px">Explore de nouvelles rues pour agrandir ta carte. Orange : conquis cette semaine. Jaune : tes terrains favoris.</p>'
+      +'<div class="kpi"><div><div class="v" style="color:var(--run)">'+n+'</div><div class="l">Hexagones</div></div><div><div class="v" style="color:#FF5C29">+'+fresh+'</div><div class="l">Cette sem.</div></div><div><div class="v">'+T.area.toFixed(1).replace('.',',')+'</div><div class="l">km²</div></div></div>'
+      +'<div class="card hexmap" style="padding:0;overflow:hidden">'+territorySVG(T,R[0])+'</div>'
+      +'<p class="muted" style="font-size:11.5px;margin-bottom:12px">Fond de carte volontairement absent : l\'app reste 100 % hors-ligne et rien ne quitte ton téléphone. Le trait blanc est ta dernière sortie.</p>'
+      +'<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  }
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+
+/* ---------- export calendrier ---------- */
+function downloadRaceICS(){
+  const R=state.race, P=curPaces(), [hh,mm]=(R.time||'18:00').split(':').map(Number), now=todayKey();
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//FORGE//Course//FR','CALSCALE:GREGORIAN'];
+  rAll().filter(s=>s.eff>=now&&!s.skip).forEach(s=>{
+    const d=rDesc(s,P), st=parseYmd(s.eff); st.setHours(s.type==='race'||s.type==='raceB'?9:hh, s.type==='race'||s.type==='raceB'?0:mm,0,0);
+    const en=new Date(st.getTime()+Math.max(30,d.mins+10)*60000), T=RTYPE[rType(s)];
+    L.push('BEGIN:VEVENT','UID:forge-race-'+s.date.replace(/-/g,'')+'@forge.app','DTSTAMP:'+icsDate(new Date()),'DTSTART:'+icsDate(st),'DTEND:'+icsDate(en),
+      'SUMMARY:'+icsEscape(T.ic+' '+(s.type==='race'?'Jour J · ':'')+d.title+' · FORGE'),'DESCRIPTION:'+icsEscape(d.steps.join('\n')+'\n(Allures recalées chaque semaine dans FORGE)'),
+      'BEGIN:VALARM','TRIGGER:-PT30M','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(T.n),'END:VALARM','END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  try{ const blob=new Blob([L.join('\r\n')],{type:'text/calendar'}), url=URL.createObjectURL(blob), a=document.createElement('a');
+    a.href=url; a.download='forge-plan-course.ics'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url),4000); toast('Ouvre le fichier pour ajouter toutes tes séances au Calendrier 📅'); }
+  catch(e){ toast('Export impossible sur ce navigateur'); }
+}
+
+/* ---------- wizard ---------- */
+let rw=null;
+function openRaceWizard(){
+  const R=state.race, avg=runKmWeeks(4,true).reduce((a,b)=>a+b,0)/4;
+  rw = R ? {dist:R.dist, name:R.date<todayKey()?'':R.name, date:R.date<todayKey()?'':R.date, goal:R.goal?fmtHMS(R.goal):'', level:R.level, runDays:R.runDays.slice(), longDay:R.longDay,
+            refDist:R.manual?(R.manual.m===5000?'5k':(R.manual.m===10000?'10k':'semi')):'', refTime:R.manual?fmtHMS(R.manual.s):'', refDate:R.manual?R.manual.date:'',
+            bOn:!!(R.bRaces&&R.bRaces.length), bDate:R.bRaces&&R.bRaces[0]?R.bRaces[0].date:'', bDist:R.bRaces&&R.bRaces[0]?R.bRaces[0].dist:'10k', bName:R.bRaces&&R.bRaces[0]?R.bRaces[0].name:'',
+            strengthDays:(R.strengthDays||[]).slice(), time:R.time||'18:00'}
+         : {dist:'semi', name:'', date:'2027-04-11', goal:'', level:avg<15?'debutant':(avg<30?'regulier':'confirme'), runDays:[2,4,7], longDay:7,
+            refDist:'', refTime:'', refDate:'', bOn:false, bDate:'', bDist:'10k', bName:'', strengthDays:(state.plan&&state.plan.active)?[]:[1,5], time:(state.plan&&state.plan.time)||'18:00'};
+  renderRaceWizard();
+}
+function rwSet(f,v){ rw[f]=v; }
+function rwPick(f,v){ rw[f]=v; renderRaceWizard(); }
+function rwDay(d){ const i=rw.runDays.indexOf(d); if(i>=0){ if(rw.runDays.length<=2){ toast('2 sorties minimum par semaine'); return; } rw.runDays.splice(i,1); } else { if(rw.runDays.length>=5){ toast('5 sorties maximum'); return; } rw.runDays.push(d); }
+  rw.runDays.sort((a,b)=>a-b); if(!rw.runDays.includes(rw.longDay)) rw.longDay=rw.runDays[rw.runDays.length-1];
+  rw.strengthDays=rw.strengthDays.filter(x=>!rw.runDays.includes(x)); renderRaceWizard(); }
+function rwStr(d){ if(rw.runDays.includes(d)) return; const i=rw.strengthDays.indexOf(d); if(i>=0) rw.strengthDays.splice(i,1); else if(rw.strengthDays.length<2) rw.strengthDays.push(d); else { toast('2 séances de renfo maximum'); return; } renderRaceWizard(); }
+function renderRaceWizard(){
+  const sc=document.getElementById('sheet'), st=sc?sc.scrollTop:0;
+  const lbl=(t)=>'<label>'+t+'</label>';
+  let h='<div class="handle"></div><h2>🎯 Mon objectif course</h2><p class="muted" style="margin-bottom:14px">Quelques infos, et FORGE construit chaque semaine jusqu\'au jour J.</p>';
+  h+='<div class="hfield">'+lbl('Distance')+'<div class="row">'+Object.keys(RDIST).map(k=>'<button class="btn '+(rw.dist===k?'sun':'dim')+' sm grow" onclick="rwPick(\'dist\',\''+k+'\')">'+RDIST[k].n+'</button>').join('')+'</div></div>';
+  h+='<div class="hnum" style="grid-template-columns:1fr 1fr"><div class="hfield">'+lbl('Date de la course')+'<input type="date" value="'+rw.date+'" oninput="rwSet(\'date\',this.value)"></div>'
+    +'<div class="hfield">'+lbl('Objectif (facultatif)')+'<input type="text" inputmode="numeric" placeholder="'+(rw.dist==='semi'?'1:55:00':'50:00')+'" value="'+rw.goal+'" oninput="rwSet(\'goal\',this.value)"></div></div>';
+  h+='<div class="hfield">'+lbl('Nom de la course (facultatif)')+'<input type="text" placeholder="Ex. Semi de printemps" value="'+(rw.name||'').replace(/"/g,'&quot;')+'" oninput="rwSet(\'name\',this.value)"></div>';
+  h+='<div class="hfield">'+lbl('Ton niveau actuel')+'<div class="row">'+Object.keys(RLEVEL).map(k=>'<button class="btn '+(rw.level===k?'sun':'dim')+' sm grow" onclick="rwPick(\'level\',\''+k+'\')">'+RLEVEL[k].n+'</button>').join('')+'</div><p class="muted" style="font-size:11.5px;margin-top:5px">'+RLEVEL[rw.level].d+'</p></div>';
+  h+='<div class="hfield">'+lbl('Jours de course ('+rw.runDays.length+' par semaine)')+'<div class="row" style="flex-wrap:wrap;gap:6px">'+[1,2,3,4,5,6,7].map(d=>'<button class="btn '+(rw.runDays.includes(d)?'sun':'dim')+' sm" onclick="rwDay('+d+')">'+DOWLBL[d]+'</button>').join('')+'</div></div>';
+  h+='<div class="hfield">'+lbl('Jour de la sortie longue')+'<div class="row" style="flex-wrap:wrap;gap:6px">'+rw.runDays.map(d=>'<button class="btn '+(rw.longDay===d?'sun':'dim')+' sm" onclick="rwPick(\'longDay\','+d+')">'+DOWLBL[d]+'</button>').join('')+'</div></div>';
+  if(!(state.plan&&state.plan.active))
+    h+='<div class="hfield">'+lbl('Renfo coureur (jours sans course, 2 max)')+'<div class="row" style="flex-wrap:wrap;gap:6px">'+[1,2,3,4,5,6,7].filter(d=>!rw.runDays.includes(d)).map(d=>'<button class="btn '+(rw.strengthDays.includes(d)?'sun':'dim')+' sm" onclick="rwStr('+d+')">'+DOWLBL[d]+'</button>').join('')+'</div><p class="muted" style="font-size:11.5px;margin-top:5px">Programme « Performance course » : chaîne postérieure, mollets, gainage. Moins de blessures, meilleure foulée.</p></div>';
+  else h+='<p class="muted" style="font-size:12px;margin:-2px 2px 12px">Ton plan FORGE actuel garde ses séances de renfo. Les sorties course de ce plan sont remplacées par celles de l\'objectif course.</p>';
+  h+='<div class="hfield">'+lbl('Course récente chronométrée (facultatif, recommandé)')+'<div class="row" style="gap:6px;margin-bottom:6px">'+[['','Aucune'],['5k','5 km'],['10k','10 km'],['semi','Semi']].map(x=>'<button class="btn '+(rw.refDist===x[0]?'sun':'dim')+' sm grow" onclick="rwPick(\'refDist\',\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div>';
+  if(rw.refDist) h+='<div class="hnum" style="grid-template-columns:1fr 1fr"><input type="text" inputmode="numeric" placeholder="Temps ex. 52:30" value="'+rw.refTime+'" oninput="rwSet(\'refTime\',this.value)"><input type="date" value="'+(rw.refDate||todayKey())+'" oninput="rwSet(\'refDate\',this.value)"></div>';
+  h+='<p class="muted" style="font-size:11.5px;margin-top:5px">C\'est la donnée la plus fiable pour calibrer tes allures.</p></div>';
+  h+='<button class="hitbtn '+(rw.bOn?'on':'')+'" onclick="rwPick(\'bOn\','+(!rw.bOn)+')">🎽 '+(rw.bOn?'Course de préparation (B) incluse':'Ajouter une course de préparation (B) ?')+'</button>';
+  if(rw.bOn) h+='<div class="hnum" style="grid-template-columns:1fr 1fr;margin-top:10px"><div class="hfield">'+lbl('Date')+'<input type="date" value="'+rw.bDate+'" oninput="rwSet(\'bDate\',this.value)"></div><div class="hfield">'+lbl('Distance')+'<div class="row">'
+    +Object.keys(BDIST).map(k=>'<button class="btn '+(rw.bDist===k?'sun':'dim')+' sm grow" onclick="rwPick(\'bDist\',\''+k+'\')">'+BDIST[k].n+'</button>').join('')+'</div></div></div>';
+  h+='<div class="hfield" style="margin-top:10px">'+lbl('Heure habituelle de sortie (météo et rappels)')+'<input type="time" value="'+rw.time+'" oninput="rwSet(\'time\',this.value)"></div>';
+  h+='<div class="row" style="margin-top:6px"><button class="btn sun grow" onclick="createRacePlan()">'+(state.race&&state.race.active&&state.race.date>=todayKey()?'Regénérer mon plan':'Générer mon plan')+'</button><button class="btn dim" onclick="closeModal()">Annuler</button></div>';
+  sc.innerHTML=h; document.getElementById('modal').classList.add('on'); sc.scrollTop=st;
+}
+function createRacePlan(){
+  const D=RDIST[rw.dist];
+  if(!rw.date){ toast('Indique la date de la course'); return; }
+  const goal=rw.goal?parseHMS(rw.goal,D.m):null;
+  if(rw.goal&&!goal){ toast('Objectif illisible : écris par exemple 1:55:00'); return; }
+  let manual=null;
+  if(rw.refDist){ const m=rw.refDist==='5k'?5000:(rw.refDist==='10k'?10000:21097.5), s=parseHMS(rw.refTime,m);
+    if(!s){ toast('Temps de référence illisible : écris par exemple 52:30'); return; }
+    if(vdotOf(m,s)<20||vdotOf(m,s)>85){ toast('Ce temps de référence semble incohérent, vérifie-le'); return; }
+    manual={m:m, s:s, date:rw.refDate||todayKey()}; }
+  const bRaces=(rw.bOn&&rw.bDate)?[{date:rw.bDate, dist:rw.bDist, name:rw.bName||''}]:[];
+  if(rw.bOn&&rw.bDate&&rw.bDate>=ymd(addDays(parseYmd(rw.date),-13))){ toast('La course B doit être au moins 2 semaines avant la course A'); return; }
+  if(state.race&&state.race.active&&state.race.date>=todayKey()&&!confirm('Regénérer le plan ? Les modifications de séances seront remises à zéro, ton historique est conservé.')) return;
+  const p=buildRacePlan({dist:rw.dist, name:rw.name, date:rw.date, goal:goal, level:rw.level, runDays:rw.runDays, longDay:rw.longDay, bRaces:bRaces,
+    strengthDays:(state.plan&&state.plan.active)?[]:rw.strengthDays, time:rw.time, manual:manual});
+  if(p.err){ toast(p.err); return; }
+  state.race=p; save(); closeModal();
+  tab='train'; disc='run'; buildTabs(); render();
+  toast('Plan prêt : '+p.N+' semaines jusqu\'au jour J 🎯');
+}
+function openRaceSettings(){
+  const R=state.race;
+  let h='<div class="handle"></div><h2>⚙️ Réglages du plan</h2><p class="muted" style="margin-bottom:12px">'+rDist().n+' le '+fmtDay(R.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · '+R.runDays.length+' sorties par semaine ('+R.runDays.map(d=>DOWLBL[d]).join(', ')+')'+(R.goal?' · objectif '+fmtHMS(R.goal):'')+'</p>'
+    +'<button class="btn ghost wide" style="margin-bottom:8px" onclick="closeModal();setTimeout(openRaceWizard,200)">✏️ Modifier l\'objectif ou les jours</button>'
+    +'<button class="btn ghost wide" style="margin-bottom:8px" onclick="rRecalcNow()">🔄 Recalculer mes allures</button>'
+    +'<button class="btn danger wide" style="margin-bottom:8px" onclick="deleteRacePlan()">Arrêter ce plan course</button>'
+    +'<button class="btn dim wide" onclick="closeModal()">Fermer</button>';
+  document.getElementById('sheet').innerHTML=h; document.getElementById('modal').classList.add('on');
+}
+function deleteRacePlan(){ if(!confirm('Arrêter le plan course ? Tes sorties restent dans l\'historique.')) return; state.race.active=false; save(); closeModal(); render(); toast('Plan course arrêté'); }
+
+/* ---------- pendant le suivi GPS : allure cible ---------- */
+function trackTarget(){
+  if(!raceOn()) return '';
+  const S=rOn(todayKey()); if(!S.length) return '';
+  const s=S[0], t=rType(s), P=curPaces(), d=rDesc(s,P);
+  const pace=trk.dist>200?trk.dur/(trk.dist/1000):0;
+  let lo, hi, lbl;
+  if(t==='ef'||t==='efs'||t==='sl'||(t==='sls')){ lo=P.eLo; hi=P.eHi; lbl='Endurance'; }
+  else return '<div class="card" style="padding:11px 13px;border-color:rgba(0,224,199,.4)"><div class="eyebrow" style="margin-bottom:3px;color:var(--run)">Séance du plan · '+RTYPE[t].n+'</div><p class="muted" style="font-size:12.5px">'+d.steps.join(' · ')+'</p></div>';
+  let st='', col='var(--muted)';
+  if(pace){ if(pace<lo-3){ st='Trop vite : ralentis'; col='#FFB020'; } else if(pace>hi+5){ st='Un peu lent, c\'est OK si l\'effort est facile'; col='#4FC8F0'; } else { st='Pile dans la zone'; col='var(--ok)'; } }
+  return '<div class="card" style="padding:11px 13px;border-color:rgba(0,224,199,.4)"><div class="row"><div class="grow"><div class="eyebrow" style="margin:0;color:var(--run)">Cible · '+lbl+'</div><b style="font-family:var(--disp);font-size:18px">'+fmtRange(lo,hi)+' /km</b></div>'
+    +(st?'<span style="font-size:12px;font-weight:700;color:'+col+'">'+st+'</span>':'')+'</div></div>';
+}
+
 /* ================= NAVIGATION ================= */
 const ICO={
  today:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 L4 14h7l-1 8 9-12h-7z"/></svg>',
@@ -2414,11 +3381,16 @@ function renderToday(){
    +'<div><div class="v" style="color:var(--muscu)">'+mins+'</div><div class="l">Minutes</div></div>'
    +'<div><div class="v">'+g.streak+'</div><div class="l">Sem. suivies</div></div></div>';
 
-  const pt=planToday();
+  /* objectif course : prioritaire sur les sorties du plan général */
+  if(raceOn()) h+=raceTodayCard();
+  let pt=planToday();
+  if(pt && raceOn() && pt.kind==='run') pt={kind:'rest', deload:pt.deload};
   if(pt){
     const done=planDoneToday(pt);
     if(pt.deload) h+='<div class="sugg" style="border-color:rgba(77,140,255,.45)"><h3 style="color:var(--muscu)">🪶 Semaine de décharge</h3><p>Toutes les 6 semaines, on lève le pied : volume et distances réduits pour mieux repartir. Pense à repasser en 🌱 Découverte si besoin.</p></div>';
-    if(pt.kind==='rest'){
+    if(pt.kind==='rest' && raceOn()){
+      /* la carte course gère déjà le jour */
+    } else if(pt.kind==='rest'){
       h+='<div class="card" style="text-align:center;padding:26px 16px"><div style="font-size:32px;margin-bottom:8px">🌿</div><h3>Jour de repos</h3><p class="muted" style="margin-top:4px">Aucune séance prévue aujourd\'hui dans ton plan. Récupération active bienvenue : marche, étirements, mobilité.</p>'
        +'<button class="btn ghost sm" style="margin-top:12px" onclick="startWarm()">🔥 Mobilité guidée · 4 min</button></div>';
     } else if(pt.kind==='run'){
@@ -2443,13 +3415,15 @@ function renderToday(){
      +'<button class="btn dim" onclick="openPlanInfo()" style="padding:14px 10px">🧭 Mon plan</button>'
      +'<button class="btn dim" onclick="openGen()" style="padding:14px 10px">🎲 Séance libre</button></div>';
   } else {
-    /* séance recommandée — carte cinématique (sans plan actif) */
+    /* séance recommandée — carte cinématique (sans plan actif ; masquée si l'objectif course pilote la semaine) */
+    if(!raceOn()){
     h+='<div class="big" onclick="goTab(\'train\')"><div class="ill">'+figHero(sess.items[0].ex)+'</div>'
      +'<span class="badge-sun cnr">'+sess.items.length+' exercices</span>'
      +'<div class="ov"><div class="eyebrow" style="margin-bottom:4px;color:var(--volt)">Recommandé aujourd\'hui</div>'
      +'<h3>'+sess.title+'</h3><p>Repos '+restSecs()+' s · '+state.prog.name+'</p></div></div>';
     h+='<div class="row" style="margin-bottom:12px"><button class="btn sun xl grow" onclick="startSession(state.prog.sessions.find(s=>s.id===\''+nx+'\')||state.prog.sessions[0])">▶ Démarrer</button>'
      +'<button class="btn dim" onclick="startWarm()" aria-label="échauffement">🔥</button></div>';
+    }
     h+='<div class="grid2" style="margin-bottom:12px">'
      +'<button class="btn dim" onclick="openGen()" style="padding:14px 10px">🎲 Séance du jour</button>'
      +'<button class="btn dim" onclick="goTab(\'train\',\'run\')" style="padding:14px 10px">🏃 Courir · GPS</button></div>';
@@ -2478,7 +3452,7 @@ function renderTrain(){
   let h='<div class="seg">'+Object.keys(DISCMETA).map(d=>
     '<button data-d="'+d+'" class="'+(d===disc?'on':'')+'" onclick="disc=\''+d+'\';renderTrain()">'+DISCMETA[d].n+'</button>').join('')+'</div>';
   if(disc==='hirt'){ M.innerHTML='<div class="fx">'+h+hirtBody()+'</div>'; return; }
-  if(disc==='run'){ M.innerHTML='<div class="fx">'+h+runBody()+'</div>'; return; }
+  if(disc==='run'){ M.innerHTML='<div class="fx">'+h+runBody()+'</div>'; if(raceOn()) setTimeout(rScrollStrip,0); return; }
   if(disc==='muscu'){ M.innerHTML='<div class="fx">'+h+muscuBody()+'</div>'; return; }
   M.innerHTML='<div class="fx">'+h+progBody()+'</div>';
 }
@@ -2489,10 +3463,11 @@ function runBody(){
   const wk=R.filter(x=>new Date(x.date)>=mon);
   const wkm=wk.reduce((s,x)=>s+(x.dist||0),0)/1000, wmin=wk.reduce((s,x)=>s+(x.mins||0),0);
   const tot=R.reduce((s,x)=>s+(x.dist||0),0)/1000;
-  let h='<div class="hero" style="background:linear-gradient(150deg,#08312E,#0B1E22 60%,#0A1114)">'
+  let h = raceOn() ? raceDash()+'<div class="eyebrow" style="margin:6px 2px 8px">Suivi & activités</div>'
+   : '<div class="hero" style="background:linear-gradient(150deg,#08312E,#0B1E22 60%,#0A1114)">'
    +'<div class="eyebrow" style="color:#7FEFE0">Course à pied · Randonnée</div>'
    +'<h2>Chaque sortie,<br><span style="color:var(--run)">analysée</span></h2>'
-   +'<p>Suivi GPS en direct, kilomètres automatiques, zones cardiaques et analyse de coach après chaque séance.</p></div>';
+   +'<p>Suivi GPS en direct, kilomètres automatiques, zones cardiaques et analyse de coach après chaque séance.</p></div>'+raceDash();
   h+='<div class="grid2" style="margin-bottom:8px">'
    +'<button class="btn sun xl" onclick="startTrack(\'run\')">🏃 Démarrer une course</button>'
    +'<button class="btn dim xl" onclick="startTrack(\'hike\')">🥾 Randonnée</button></div>'
@@ -2616,6 +3591,7 @@ function muscuBody(){
 function renderCours(){
   let h = '<div class="card"><div class="eyebrow">Réglages</div><h3 style="margin-bottom:10px">Ton profil d\'entraînement</h3>'
     + '<button class="btn sun sm wide" style="margin-bottom:8px" onclick="'+(state.plan&&state.plan.active?'openPlanInfo()':'openPlanWizard()')+'">🧭 '+(state.plan&&state.plan.active?'Mon plan · '+OBJ[state.plan.objectiveKey].t:'Construire mon plan sur-mesure')+'</button>'
+    + '<button class="btn ghost sm wide" style="margin-bottom:8px" onclick="'+(raceOn()?'goTab(\'train\',\'run\')':'openRaceWizard()')+'">🎯 '+(raceOn()?'Objectif course · '+rDist().n+' J-'+Math.max(0,rDaysTo()):'Préparer une course (semi, 10 km)')+'</button>'
     + '<div class="row" style="gap:8px"><button class="btn ghost sm grow" onclick="openObj()">🎯 '+OBJ[state.objective].t+'</button>'
     + '<button class="btn ghost sm grow" onclick="openDiff()">'+DIFF[state.diff].ic+' '+DIFF[state.diff].t+'</button></div>'
     + '<button class="btn ghost sm wide" style="margin-top:8px" onclick="openRestPref()">'+RESTPREF[state.restPref||'normal'].ic+' Repos : '+RESTPREF[state.restPref||'normal'].t+' ('+restSecs()+' s)</button>'
